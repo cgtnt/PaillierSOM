@@ -1,0 +1,184 @@
+\documentclass{article}
+
+\usepackage[scale=0.8]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{polyglossia}
+\usepackage{biblatex}
+\addbibresource{refs.bib}
+\setdefaultlanguage{english}
+
+\linespread{1.2}
+
+\usepackage{plex-otf}
+\usepackage{booktabs}
+\usepackage{xcolor}
+
+% tool for "TODO" -- delete before submission.
+\def\xxx#1{\textcolor{red!50}{\itshape #1}}
+
+\title{Software Specification\\and Implementation Timeline for: \\ \textbf{PaillierSOM}}
+
+\author{Luka Skenderija}
+
+\date{1.0.0}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+PaillierSOM is a federated machine-learning system for training self-organizing maps (SOMs) using training data scattered across multiple data hosts. In addition to the fact that data hosts' data is not centralized, the system employs the use of the Paillier cryptosystem to encrypt SOM model updates sent by individual data hosts to the coordinator, providing an additional layer of data security.
+\end{abstract}
+
+\clearpage
+\tableofcontents
+
+\clearpage
+\section*{Revision Table}
+
+\begin{center}
+\begin{tabular}{llll}
+% if you need more space for the change description:
+% \begin{tabular}{llp{0.4\linewidth}l}
+\toprule
+Name & Date & Reason for change & Version \\
+\midrule
+\xxx{Author} & \xxx{Date} & \xxx{Brief description of change} & \xxx{Version} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\clearpage
+\section{Basic Information}
+
+\subsection{Description and focus of the software product}
+
+PaillierSOM is a federated machine-learning system for training self-organizing maps (SOMs)~\cite{kohonen1982self} using training data scattered across multiple data hosts, coordinated by a designated coordinator. In addition to the fact that data hosts' data is not centralized, which is provided by the federated nature of the system, the system employs the use of the Paillier cryptosystem \cite{paillier1999public} to encrypt SOM model updates sent by individual data hosts to the coordinator. This ensures the coordinator is able to aggregate the updates using homomorphic properties of the cryptosystem, but cannot decrypt individual updates, thus protecting data hosts from potential data inference attacks by the coordinator. 
+
+\subsection{Technologies Used}
+\begin{itemize}
+\item Language: C++
+\item External libraries:
+    \begin{itemize}
+        \item GMP (for arbitrary numerical precision)
+        \item libcurl (for coordinator to communicate with data hosts)
+        \item cpp-httplib (for data hosts to host HTTPS servers)
+        \item nlohmann/json (for JSON parsing and serialization)
+    \end{itemize}
+\end{itemize}
+
+\section{Brief description of the software product}
+
+\subsection{Reason for the creation of the software product, its basic parts, and solution goals}
+\xxx{one thing to note here would be the relation to remotesom, which ``works and exists'' but it is tragically insecure if the coordinator decides to do anything shady.}
+
+The project is implemented independently of, but is related to RemoteSOM \cite{remotesom}. Specifically, RemoteSOM enables federated batch training of SOMs \cite{kohonen2013essentials}, but assumes the coordinator is a trusted entity and trusts it with plain values of individual model updates sent from the data hosts. This presents a vulnerability that a malicious coordinator can exploit. The goal of PaillierSOM is to replicate RemoteSOM's batch training functionality and add a layer of data security based on Paillier homomorphic encryption.
+
+The project is decomposed into two main parts:
+\begin{itemize}
+    \item Coordinator
+    \item Data host client
+\end{itemize}
+
+The coordinator is responsible for initiating SOM training (and initializing global model weights), sending the current global model weights to the data hosts, and aggregating the encrypted model updates received from the data hosts after each epoch.
+
+The data host client is responsible for listening for training initialization and sent global model weights from the coordinator, training the model locally using data available on the data host node, encrypting the resulting model updates using the Paillier public key, and sending the encrypted model updates to the coordinator.
+
+\subsection{Main functions}
+
+Main functionality of the project which will be used directly by the user includes setup of data host clients via command line arguments and running the training operation from the coordinator, which will produce a trained SOM as output. In the "Detailed description of functionality" section, the functionality of various subroutines used internally by the coordinator and data hosts is described.  
+
+\subsection{Motivational use case}
+
+The product could be used to collaboratively train a self-organizing map by entities with strict data privacy requirements. For example, hospitals, which are often legally prohibited from sharing patient data with third parties, might want to train an SOM but have limited data. In this case, multiple hospitals could form a network to collaborate and achieve better model accuracy. Knowing their patient data is never shared with neither the coordinator or their partner hospitals, they remain compliant with data privacy requirements.
+
+\subsection{Application environment}
+
+The data hosts must be able to expose a port to receive commands from the coordinator via HTTPS. 
+
+\section{External Interfaces}
+
+\subsection{User interface, inputs, and outputs}
+
+The user interacts with both the coordinator and data host client via command line arguments.
+
+Data host client arguments:
+\begin{itemize}
+    \item Filename of the local training data
+    \item Dimension of the input data vectors
+\end{itemize}
+
+Coordinator arguments:
+\begin{itemize}
+    \item Dimensions of the SOM to be trained
+    \item Dimension of the input data vectors (on each data host)
+    \item Output filename for the trained SOM
+    \item Radius for the SOM neighborhood function for each epoch of training
+\end{itemize}
+
+\subsection{Communication interfaces}
+
+The coordinator communicates with data hosts using HTTPS. 
+
+\section{Detailed description of functionality}
+
+\subsection{Coordinator --- training initialization}
+The coordinator initializes SOM model weights with given SOM dimensions and data dimensions (see 3.1) and sends the command to begin training along with initialized model to each data host, waits for result and aggregates model updates to construct new state of global model. This step is repeated for each training epoch.
+
+\subsection{Data host --- training routine}
+A data host receives the command to begin training along with current global SOM model from the coordinator. Begins batch SOM training using local data (see 3.1). After training epoch is done, encrypts the training result with the Paillier public key. 
+
+\subsection{Data host --- decryption routine}
+After training is completed, the coordinator must send the global model to a data host and request decryption. The data host decrypts the model with the Paillier private key and sends it back to the coordinator.
+
+\section{Other (non-functional) requirements}
+
+\subsection{Data security requirements}
+
+The project assumes that the Paillier keys are distributed in advance. The private key is present on each data host, and the public key is present on each data host and the coordinator.
+
+To establish the identity of the entities involved and to secure the communication channels, the project will use TLS.
+
+In addition to that, the following requirements are imposed: 
+
+\begin{itemize}
+    \item A data host's training data must not leave the data host.
+    \item All SOM model updates sent from the data hosts to the coordinator must be encrypted by the Paillier public key.
+    \item The coordinator must not gain possession of the Paillier private key at any point in time.
+\end{itemize}
+
+\section{Possible extensions}
+The project will be implemented in a way to be ready for extension by two layers of additional security. 
+
+The first extension addresses the possibility of a malicious coordinator using one of the data hosts as a decryption oracle, i.e. using a data host B to decrypt the raw, unaggregated encrypted model updates received from data host A. 
+
+The second extension removes the assumption that the Paillier keys are correctly distributed ahead of time and leverages Shamir's secret sharing to generate the keys instead.
+
+\section{Time-line \& Milestones}
+
+\xxx{Specify the definable implementation phases --- so-called milestones. State the date when the milestone will be reached and the method by which it will be presented to your supervisor, for example, by a presentation, demonstration, commit to a repository, etc. A typical gap between milestones should be approximately one month. Do not forget sufficient reserves. It is not easy to accurately estimate how much time you will need to complete individual parts --- programmers often underestimate time requirements threefold or more!}
+
+\begin{center}
+\begin{tabular}{lll}
+% if you need more space for the milestone description:
+% \begin{tabular}{lp{0.4\linewidth}l}
+\toprule
+Date & Milestone & Presentation method \\
+\midrule
+15.5.2026 & Paillier cryptosystem implementation & Commit/meeting \\
+24.5.2026 & Prototype SOM implementation & Commit/meeting \\
+30.7.2026 & Local SOM implementation with Paillier cryptosystem & Commit/meeting \\
+30.8.2026 & Networking/HTTPS communication & Commit/meeting \\
+20.9.2026 & Adapt SOM implementation to use the networking component & Commit/meeting \\
+
+\bottomrule
+\end{tabular}
+\end{center}
+
+\printbibliography
+
+\clearpage\appendix
+
+\end{document}
