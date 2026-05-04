@@ -4,24 +4,37 @@
 #include <gmpxx.h>
 #include "paillier/paillier.h"
 
-// TODO: utility for conversion of mpz_class to std::vector<uint8_t> and vice versa
-
-template <typename T>
-using vector_t = std::vector<T>;
-
-template <typename T>
-using sec_vector_t = std::vector<T>; // TODO: secure vector with memory zeroing
-
-class BignumUtils {
-public:
-    
-};
+constexpr int RABIN_MILLER_DEFAULT_REPS = 56;
 
 class PrimeUtils {
 public:
-    static bool test_primality(mpz_class candidate);
+    static bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);
 
-    static void generate_prime(RandomNumberGenerator& rng, size_t bit_length, mpz_t prime);
+    static void generate_prime(RandomNumberGenerator& rng, size_t bit_length, mpz_t prime, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
+};
+
+enum class WordOrder : int {
+    LSB = -1,
+    MSB = 1
+};
+
+constexpr size_t WORD_NUM_UNUSED_BITS = 0;
+
+class GMPSerializer {
+public:
+    template <typename vec_t>
+    static vec_t to_vec(const mpz_t num, WordOrder vec_endianness);
+
+    template <typename vec_t>
+    inline static vec_t to_vec(const mpz_t num) {
+        return to_vec<vec_t>(num, WordOrder::LSB);   
+    };
+
+    // need also vec of limbs to vec of byte
+    
+    // vec to mpz 
+    template <typename vec_t>
+    static void to_mpz(const vec_t& vec, mpz_t num, WordOrder vec_endianness = WordOrder::LSB);
 };
 
 #endif

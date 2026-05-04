@@ -2,8 +2,10 @@
 
 #include "math_util.h"
 
+// TODO: change init of mpz_t variables to allocate expected size or use mpn
 KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_length) {
     mpz_t prime_p, prime_q;
+    mpz_init(prime_p), mpz_init(prime_q);
     size_t prime_bit_length = bit_length / 2;
     PrimeUtils::generate_prime(rng, prime_bit_length, prime_p);
     PrimeUtils::generate_prime(rng, prime_bit_length, prime_q);   
@@ -24,7 +26,7 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
     mpz_init(fi);
     mpz_mul(fi, p_decr, q_decr);
 
-    // generator = modulo + 1    -- beware of overflow?
+    // generator = modulo + 1    
     mpz_t generator;
     mpz_init(generator);
     mpz_add_ui(generator, modulo, 1);
@@ -39,9 +41,27 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
     mpz_t mul_inv;
     mpz_init(mul_inv);
     mpz_invert(mul_inv, fi, modulo); // TODO: error handling? 
-   
-    // then convert to vecs of byte?? check interface in paillier.h 
-    // private key = (lcm, mul_inv)
-    // pub key = (modulo, generator)
-    // keypair = (private key, pub key)
+ 
+    auto pub_key = PublicKey {
+        .modulus = GMPSerializer::to_vec<vector_t<uint8_t>>(modulo),
+        .generator = GMPSerializer::to_vec<vector_t<uint8_t>>(generator)
+    };
+
+    auto priv_key = PrivateKey {
+        .lcm = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(lcm),
+        .mul_inv = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(mul_inv)
+    };
+
+    mpz_clear(modulo);
+    mpz_clear(prime_p), mpz_clear(prime_q);
+    mpz_clear(p_decr), mpz_clear(q_decr);
+    mpz_clear(fi);
+    mpz_clear(generator);
+    mpz_clear(lcm);
+    mpz_clear(mul_inv);
+
+    return KeyPair {
+        .pub_key = std::move(pub_key),
+        .priv_key = std::move(priv_key),
+    };
 };

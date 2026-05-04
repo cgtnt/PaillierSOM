@@ -5,6 +5,16 @@
 #include <vector>
 #include <span>
 
+// -- API container types --
+
+template <typename T>
+using vector_t = std::vector<T>;
+
+template <typename T>
+using sec_vector_t = std::vector<T>; // TODO: secure vector with memory zeroing
+
+// -- Randomness --
+
 class RandomNumberGenerator {
 public:
     virtual void generate(std::span<uint8_t> buffer) const = 0;
@@ -17,13 +27,13 @@ public:
 // -- Key types --
 
 struct PublicKey {
-    std::vector<uint8_t> modulus;
-    std::vector<uint8_t> generator;
+    vector_t<uint8_t> modulus;
+    vector_t<uint8_t> generator;
 };
 
-struct PrivateKey {
-    std::vector<uint8_t> lcm;
-    std::vector<uint8_t> mul_inv;
+struct PrivateKey {  
+    sec_vector_t<uint8_t> lcm;
+    sec_vector_t<uint8_t> mul_inv;
 };
 
 struct KeyPair {
@@ -47,10 +57,10 @@ private:
 public:
     HomomorphicEvaluator(PublicKey pub_key) : pub_key_(pub_key) {};
        
-    std::vector<uint8_t> add(std::span<const uint8_t> ciphertext1, std::span<const uint8_t> ciphertext2) const;
-    std::vector<uint8_t> add_plain(std::span<const uint8_t> ciphertext, std::span<const uint8_t> plaintext) const;
+    vector_t<uint8_t> add(std::span<const uint8_t> ciphertext1, std::span<const uint8_t> ciphertext2) const;
+    vector_t<uint8_t> add_plain(std::span<const uint8_t> ciphertext, std::span<const uint8_t> plaintext) const;
 
-    std::vector<uint8_t> multiply_scalar(std::span<const uint8_t> ciphertext, std::span<const uint8_t> scalar) const;
+    vector_t<uint8_t> multiply_scalar(std::span<const uint8_t> ciphertext, std::span<const uint8_t> scalar) const;
 };
 
 class Encryptor {
@@ -60,7 +70,7 @@ private:
 public:
     Encryptor(PublicKey pub_key) : pub_key_(pub_key) {};
 
-    std::vector<uint8_t> encrypt(std::span<const uint8_t> plaintext) const;
+    vector_t<uint8_t> encrypt(std::span<const uint8_t> plaintext) const;
 };
 
 class Decryptor {
@@ -70,7 +80,7 @@ private:
 public:
     Decryptor(PrivateKey priv_key) : priv_key_(priv_key) {};
 
-    std::vector<uint8_t> decrypt(std::span<const uint8_t> ciphertext) const;
+    sec_vector_t<uint8_t> decrypt(std::span<const uint8_t> ciphertext) const;
 };
 
 #endif
