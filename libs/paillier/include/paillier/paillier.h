@@ -19,7 +19,13 @@ class RandomNumberGenerator {
 public:
     virtual void generate(std::span<uint8_t> buffer) const = 0;
 
-    virtual ~RandomNumberGenerator() = 0;
+    virtual ~RandomNumberGenerator() = default;
+};
+
+// FIXME: this is not guaranteed to be CSRNG - change source of randomness 
+class SystemRandomNumberGenerator : public RandomNumberGenerator {
+public:
+    void generate(std::span<uint8_t> buffer) const override;
 };
 
 // TODO: loading keys from file, saving to file

@@ -1,9 +1,11 @@
 #include "paillier/paillier.h"
 
 #include "math_util.h"
+#include <random>
 
-// TODO: change init of mpz_t variables to allocate expected size or use mpn
 KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_length) {
+    // TODO: maybe check that bit_length is a power of 2?
+
     mpz_t prime_p, prime_q;
     mpz_init(prime_p), mpz_init(prime_q);
     size_t prime_bit_length = bit_length / 2;
@@ -41,15 +43,17 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
     mpz_t mul_inv;
     mpz_init(mul_inv);
     mpz_invert(mul_inv, fi, modulo); // TODO: error handling? 
- 
+
+    size_t vec_length = WordUtils::get_byte_length(bit_length);
+
     auto pub_key = PublicKey {
-        .modulus = GMPSerializer::to_vec<vector_t<uint8_t>>(modulo),
-        .generator = GMPSerializer::to_vec<vector_t<uint8_t>>(generator)
+        .modulus = GMPSerializer::to_vec<vector_t<uint8_t>>(modulo, vec_length, WordOrder::MSB),
+        .generator = GMPSerializer::to_vec<vector_t<uint8_t>>(generator, vec_length, WordOrder::MSB)
     };
 
     auto priv_key = PrivateKey {
-        .lcm = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(lcm),
-        .mul_inv = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(mul_inv)
+        .lcm = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(lcm, vec_length, WordOrder::MSB),
+        .mul_inv = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(mul_inv, vec_length, WordOrder::MSB)
     };
 
     mpz_clear(modulo);
@@ -64,4 +68,13 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
         .pub_key = std::move(pub_key),
         .priv_key = std::move(priv_key),
     };
+};
+
+void SystemRandomNumberGenerator::generate(std::span<uint8_t> buffer) const {
+    std::random_device rd;   
+    std::mt19937 prng(rd());
+    std::uniform_int_distribution<> dist(0, 255);
+
+    for (size_t i = 0; i < buffer.size(); ++i)
+        buffer[i] = static_cast<uint8_t>(dist(prng));
 };
