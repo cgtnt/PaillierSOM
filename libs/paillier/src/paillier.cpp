@@ -47,13 +47,13 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
     size_t vec_length = WordUtils::get_byte_length(bit_length);
 
     auto pub_key = PublicKey {
-        .modulus = GMPSerializer::to_vec<vector_t<uint8_t>>(modulo, vec_length, WordOrder::MSB),
-        .generator = GMPSerializer::to_vec<vector_t<uint8_t>>(generator, vec_length, WordOrder::MSB)
+        .modulus = GMPSerializer::to_vec_be<vector_t<uint8_t>>(modulo, vec_length),
+        .generator = GMPSerializer::to_vec_be<vector_t<uint8_t>>(generator, vec_length)
     };
 
     auto priv_key = PrivateKey {
-        .lcm = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(lcm, vec_length, WordOrder::MSB),
-        .mul_inv = GMPSerializer::to_vec<sec_vector_t<uint8_t>>(mul_inv, vec_length, WordOrder::MSB)
+        .lcm = GMPSerializer::to_vec_be<sec_vector_t<uint8_t>>(lcm, vec_length),
+        .mul_inv = GMPSerializer::to_vec_be<sec_vector_t<uint8_t>>(mul_inv, vec_length)
     };
 
     mpz_clear(modulo);
