@@ -41,7 +41,6 @@ public:
     template <typename vec_t>
     static vec_t to_vec_be(const mpz_t num, size_t target_vec_size);
 
-    // need also vec of limbs to vec of byte and vice versa
     // those should be constant time 
     // assume in_vec num of bits is divisible by word size of target vec? 
     template <typename vec_in_t, typename vec_out_t>
