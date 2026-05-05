@@ -3,6 +3,7 @@
 #include "math_util.h"
 #include <random>
 
+// TODO: rewrite using mpn with mpn_sec_* functions? 
 KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_length) {
     // TODO: maybe check that bit_length is a power of 2?
 
@@ -46,6 +47,7 @@ KeyPair KeyGenerator::generate_keypair(RandomNumberGenerator& rng, size_t bit_le
 
     size_t vec_length = WordUtils::get_byte_length(bit_length);
 
+    // TODO: either change this to little endian or create func for conversion between endianness
     auto pub_key = PublicKey {
         .modulus = GMPSerializer::to_vec_be<vector_t<uint8_t>>(modulo, vec_length),
         .generator = GMPSerializer::to_vec_be<vector_t<uint8_t>>(generator, vec_length)

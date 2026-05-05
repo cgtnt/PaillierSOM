@@ -2,6 +2,7 @@
 #define MATH_UTIL_H_
 
 #include <gmpxx.h>
+#include <concepts>
 #include "paillier/paillier.h"
 
 constexpr int RABIN_MILLER_DEFAULT_REPS = 56;
@@ -42,7 +43,19 @@ public:
 
     // need also vec of limbs to vec of byte and vice versa
     // those should be constant time 
-    
+    // assume in_vec num of bits is divisible by word size of target vec? 
+    template <typename vec_in_t, typename vec_out_t>
+    requires 
+        std::same_as<typename vec_in_t::value_type, uint8_t> &&
+        std::same_as<typename vec_out_t::value_type, mp_limb_t>
+    static  vec_out_t ct_bytes_to_limb(const vec_in_t& src, size_t target_vec_size);
+
+    template <typename vec_in_t, typename vec_out_t>
+    requires 
+        std::same_as<typename vec_in_t::value_type, mp_limb_t> &&
+        std::same_as<typename vec_out_t::value_type, uint8_t>
+    static  vec_out_t ct_limb_to_bytes(const vec_in_t& src, size_t target_vec_size);
+
     // vec to mpz 
     template <typename vec_t>
     static void to_mpz(const vec_t& vec, mpz_t num, WordOrder vec_endianness = WordOrder::LSB);
@@ -86,6 +99,54 @@ vec_t GMPSerializer::to_vec_be(const mpz_t num, size_t target_vec_size) {
         WORD_NUM_UNUSED_BITS,
         num
     );
+
+    return result;
+}
+
+template <typename vec_in_t, typename vec_out_t>
+requires 
+    std::same_as<typename vec_in_t::value_type, uint8_t> &&
+    std::same_as<typename vec_out_t::value_type, mp_limb_t>
+vec_out_t GMPSerializer::ct_bytes_to_limb(const vec_in_t& src, size_t target_vec_size) {
+    vec_out_t result(target_vec_size, 0);
+    
+    constexpr size_t limb_size = sizeof(mp_limb_t);
+
+    // TODO: enforce src.size() is equal to target_vec_size * limb_size ?
+    // or handle size mismatch by padding? 
+    
+    for (size_t limb_idx = 0; limb_idx < target_vec_size; ++limb_idx) {
+        size_t src_block_idx = limb_idx * limb_size;
+
+        for (size_t src_block_offset = 0; src_block_offset < limb_size; ++src_block_offset) {
+            size_t limb_bit_offset = src_block_offset * 8;
+
+            result[limb_idx] = result[limb_idx] | (static_cast<mp_limb_t>(src[src_block_idx + src_block_offset]) << limb_bit_offset);
+        }
+    }
+
+    return result;
+}
+
+template <typename vec_in_t, typename vec_out_t>
+requires 
+    std::same_as<typename vec_in_t::value_type, mp_limb_t> &&
+    std::same_as<typename vec_out_t::value_type, uint8_t>
+vec_out_t GMPSerializer::ct_limb_to_bytes(const vec_in_t& src, size_t target_vec_size) {
+    vec_out_t result(target_vec_size, 0);
+   
+    constexpr size_t limb_size = sizeof(mp_limb_t);
+
+    // TODO: enforce src.size() * limb_size is equal to target_vec_size ?
+    // or handle size mismatch by padding? 
+    
+    for (size_t dest_idx = 0; dest_idx < target_vec_size; ++dest_idx) {
+        size_t limb_idx = dest_idx / limb_size;           
+        size_t limb_offset = dest_idx % limb_size;           
+        size_t limb_bit_offset = limb_offset * 8;
+
+        result[dest_idx] = result[dest_idx] | static_cast<uint8_t>(src[limb_idx] >> limb_bit_offset);
+    }
 
     return result;
 }
