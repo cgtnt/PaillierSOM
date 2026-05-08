@@ -59,6 +59,12 @@ namespace detail {
             constexpr size_t word_size = sizeof(word_t);
             return (get_byte_length(bit_length) + word_size - 1) / word_size;
         }
+
+        static constexpr mp_limb_t limb_msb_mask = (static_cast<mp_limb_t>(1) << (sizeof(mp_limb_t) * 8 - 1));
+        static constexpr mp_limb_t limb_lsb_mask = static_cast<mp_limb_t>(1);
+
+        static constexpr mp_limb_t limb_full_mask = ~static_cast<mp_limb_t>(0);
+        static constexpr mp_limb_t limb_empty_mask = static_cast<mp_limb_t>(0);
     };
 
     enum class WordOrder : int {
@@ -288,8 +294,8 @@ void detail::RNGUtils::generate_prime(mpz_t prime, int prime_test_reps) {
 
         // force highest significant bit to be 1 to ensure prime is actually of given bit_length
         // force lowest bit to 1 since even numbers arent prime
-        buffer[0] = buffer[0] | 0x80000000;
-        buffer[limb_length - 1] = buffer[limb_length - 1] | 0x00000001;
+        buffer[0] = buffer[0] | detail::WordUtils::limb_msb_mask;
+        buffer[limb_length - 1] = buffer[limb_length - 1] | detail::WordUtils::limb_lsb_mask;
 
         GMPSerializer::to_mpz(buffer, candidate, WordOrder::MSB);
     }
