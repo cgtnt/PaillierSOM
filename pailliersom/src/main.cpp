@@ -4,8 +4,7 @@
 #include <iomanip>
 
 int main() {
-    SystemRandomNumberGenerator rng;
-    auto keypair = PaillierAPI<4096>::KeyGenerator::generate_keypair(rng);
+    auto keypair = PaillierAPI<4096>::KeyGenerator::generate_keypair();
 
     std::cout << "Priv key - lcm:" << std::endl;
     for (auto&& byte : keypair.priv_key.lcm) 

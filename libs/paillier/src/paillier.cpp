@@ -2,13 +2,17 @@
 
 #include <random>
 
-void SystemRandomNumberGenerator::generate(std::span<uint8_t> buffer) const {
+void detail::RNGUtils::RandomNumberGenerator::generate(std::span<mp_limb_t> buffer) {
+    // TODO: rewrite to return limbs
     std::random_device rd;   
     std::mt19937 prng(rd());
-    std::uniform_int_distribution<> dist(0, 255);
 
-    for (size_t i = 0; i < buffer.size(); ++i)
-        buffer[i] = static_cast<uint8_t>(dist(prng));
+    for (size_t word_idx = 0; word_idx < buffer.size(); ++word_idx) {
+        buffer[word_idx] = 0;
+
+        for (size_t offset_idx = 0; offset_idx < sizeof(mp_limb_t) / 4; ++offset_idx) 
+            buffer[word_idx] = buffer[word_idx] | (prng() << (offset_idx * 32));
+    }
 };
 
 bool detail::RNGUtils::is_prime(const mpz_t candidate, int rabin_miller_reps) {

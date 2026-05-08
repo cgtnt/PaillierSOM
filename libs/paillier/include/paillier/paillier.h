@@ -20,35 +20,32 @@ using array_t = std::array<T, N>;
 template <typename T, size_t N>
 using sec_array_t = std::array<T, N>; // TODO: secure allocator with memory zeroing
 
-// -- Randomness --
-
-class RandomNumberGenerator {
-public:
-    virtual void generate(std::span<uint8_t> buffer) const = 0;
-
-    virtual ~RandomNumberGenerator() = default;
-};
-
-// FIXME: this is not guaranteed to be CSRNG - change source of randomness 
-class SystemRandomNumberGenerator : public RandomNumberGenerator {
-public:
-    void generate(std::span<uint8_t> buffer) const override;
-};
 
 // TODO: loading keys from file, saving to file
 
 namespace detail {
     constexpr int RABIN_MILLER_DEFAULT_REPS = 56;
 
+    // -- Randomness --
     class RNGUtils {
     public:
+        // FIXME: this is not guaranteed to be CSRNG - change source of randomness 
+        class RandomNumberGenerator {
+        public:
+            RandomNumberGenerator() = delete;
+            
+            static void generate(std::span<mp_limb_t> buffer);
+        };
+
         static bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);
 
         template <size_t bytes>
-        static void generate_prime(RandomNumberGenerator& rng, mpz_t prime, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
+        static void generate_prime(mpz_t prime, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
 
         // TODO: this rng should generate the num limb by limb? 
-        //static void generate_in_field(RandomNumberGenerator& rng, std::span<mp_limb_t> bound, std::span<mp_limb_t> out);
+        static void generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> out);
+    // rejection sampling?
+        
     };
 
     class WordUtils {
@@ -95,6 +92,8 @@ namespace detail {
         // vec to mpz 
         template <typename array_t>
         static void to_mpz(const array_t& vec, mpz_t num, WordOrder array_endianness = WordOrder::LSB);
+
+        // need constant time array copy with padding
     };
 
     // -- gmp array sizes --
@@ -142,7 +141,7 @@ public:
     public:
         KeyGenerator() = delete;
 
-        [[nodiscard]] static KeyPair generate_keypair(RandomNumberGenerator& rng);
+        [[nodiscard]] static KeyPair generate_keypair();
     };
 
     class HomomorphicEvaluator {
@@ -167,7 +166,7 @@ public:
     public:
         Encryptor(PublicKey pub_key) : pub_key_(pub_key) {};
 
-        array_t<uint8_t, cipher_bytes> encrypt(std::span<const uint8_t, plain_bytes> plaintext, RandomNumberGenerator& rng) const;
+        array_t<uint8_t, cipher_bytes> encrypt(std::span<const uint8_t, plain_bytes> plaintext) const;
     };
 
     class Decryptor {
@@ -186,13 +185,13 @@ public:
 
 // TODO: rewrite using mpn with mpn_sec_* functions? 
 template <size_t modulus_bit_length>
-PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::KeyGenerator::generate_keypair(RandomNumberGenerator& rng) {
-    constexpr size_t prime_byte_length = plain_bytes / 2;
+PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::KeyGenerator::generate_keypair() {
+    constexpr size_t prime_limb_length = detail::plain_limbs<modulus_bit_length> / 2;
 
     mpz_t prime_p, prime_q;
     mpz_init(prime_p), mpz_init(prime_q);
-    detail::RNGUtils::generate_prime<prime_byte_length>(rng, prime_p);
-    detail::RNGUtils::generate_prime<prime_byte_length>(rng, prime_q);   
+    detail::RNGUtils::generate_prime<prime_limb_length>(prime_p);
+    detail::RNGUtils::generate_prime<prime_limb_length>(prime_q);   
 
     // modulo = p * q
     // then modulo length is bitlength
@@ -259,7 +258,7 @@ PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::KeyGen
 };
 
 template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modulus_bit_length>::Encryptor::encrypt(std::span<const uint8_t, plain_bytes> plaintext, RandomNumberGenerator& rng) const {
+array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modulus_bit_length>::Encryptor::encrypt(std::span<const uint8_t, plain_bytes> plaintext) const {
 
     sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>> random{}; // generate random here
     // need number < N so thsi wont work on its own
@@ -277,20 +276,20 @@ array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modu
 
 // -- detail namespace implementations -- 
 
-template <size_t byte_length>
-void detail::RNGUtils::generate_prime(RandomNumberGenerator& rng, mpz_t prime, int prime_test_reps) {
-    sec_array_t<uint8_t, byte_length> buffer{};
+template <size_t limb_length>
+void detail::RNGUtils::generate_prime(mpz_t prime, int prime_test_reps) {
+    sec_array_t<mp_limb_t, limb_length> buffer{};
 
     mpz_t candidate;
     mpz_init(candidate);
 
     while (!is_prime(candidate, prime_test_reps)) {
-        rng.generate(buffer);
+        RNGUtils::RandomNumberGenerator::generate(buffer);
 
         // force highest significant bit to be 1 to ensure prime is actually of given bit_length
         // force lowest bit to 1 since even numbers arent prime
-        buffer[0] = buffer[0] | 0x80;
-        buffer[byte_length - 1] = buffer[byte_length - 1] | 0x01;
+        buffer[0] = buffer[0] | 0x80000000;
+        buffer[limb_length - 1] = buffer[limb_length - 1] | 0x00000001;
 
         GMPSerializer::to_mpz(buffer, candidate, WordOrder::MSB);
     }
@@ -299,6 +298,10 @@ void detail::RNGUtils::generate_prime(RandomNumberGenerator& rng, mpz_t prime, i
     
     mpz_clear(candidate);
 }
+
+//void detail::RNGUtils::generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> out) {
+    
+//}
 
 template <typename array_out_t>
 requires 
