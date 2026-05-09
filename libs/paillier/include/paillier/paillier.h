@@ -29,8 +29,7 @@ namespace detail {
     constexpr int RABIN_MILLER_DEFAULT_REPS = 56;
 
     // -- Randomness --
-    class RNGUtils {
-    public:
+    namespace RNGUtils {
         // FIXME: this is not guaranteed to be CSRNG - change source of randomness 
         // TODO: get rid of this class and just keep generate as a func of RNGUtils
         class RandomNumberGenerator {
@@ -40,32 +39,38 @@ namespace detail {
             static void generate(std::span<mp_limb_t> num_out);
         };
 
-        static bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);            
+        bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);            
 
         template <size_t limb_length>
-        static void generate_prime(mpz_t prime, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
+        void generate_prime(mpz_t prime_out, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
 
-        static void generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> num_out);
+        template <size_t limb_length>
+        void generate_in_field(std::span<const mp_limb_t, limb_length> bound, std::span<mp_limb_t, limb_length> num_out);
         
     };
 
-    class WordUtils {
-    public:
-        static constexpr inline size_t get_byte_length(size_t bit_length) {
+    namespace WordUtils {
+        constexpr inline size_t get_byte_length(size_t bit_length) {
             return (bit_length + 7) / 8;
         }
 
         template <typename word_t>
-        static constexpr inline size_t get_word_length(size_t bit_length) {
+        constexpr inline size_t get_word_length(size_t bit_length) {
             constexpr size_t word_size = sizeof(word_t);
             return (get_byte_length(bit_length) + word_size - 1) / word_size;
         }
 
-        static constexpr mp_limb_t limb_msb_mask = (static_cast<mp_limb_t>(1) << (sizeof(mp_limb_t) * 8 - 1));
-        static constexpr mp_limb_t limb_lsb_mask = static_cast<mp_limb_t>(1);
+        constexpr mp_limb_t limb_msb_mask = (static_cast<mp_limb_t>(1) << (sizeof(mp_limb_t) * 8 - 1));
+        constexpr mp_limb_t limb_lsb_mask = static_cast<mp_limb_t>(1);
 
-        static constexpr mp_limb_t limb_full_mask = ~static_cast<mp_limb_t>(0);
-        static constexpr mp_limb_t limb_empty_mask = static_cast<mp_limb_t>(0);
+        constexpr mp_limb_t limb_full_mask = ~static_cast<mp_limb_t>(0);
+        constexpr mp_limb_t limb_empty_mask = static_cast<mp_limb_t>(0);
+
+        template <size_t len>
+        bool ct_is_zero(std::span<const mp_limb_t, len> num);
+
+        template <size_t len>
+        bool ct_is_less_than(std::span<const mp_limb_t, len> num_1, std::span<const mp_limb_t, len> num_2);
     };
 
     enum class WordOrder : int {
@@ -75,26 +80,24 @@ namespace detail {
 
     constexpr size_t WORD_NUM_UNUSED_BITS = 0;
 
-    class GMPSerializer {
-    public:
+    namespace GMPSerializer {
         template <typename array_out_t>
         requires 
             std::same_as<typename array_out_t::value_type, uint8_t>
-        static array_out_t mpz_to_array(const mpz_t num_out);
+        array_out_t mpz_to_array(const mpz_t num_out);
 
         template <typename array_out_t>
         requires 
             std::same_as<typename array_out_t::value_type, mp_limb_t>
-        static array_out_t ct_bytes_to_limbs(std::span<const uint8_t> src);
+        array_out_t ct_bytes_to_limbs(std::span<const uint8_t> src);
 
         template <typename array_out_t>
         requires 
             std::same_as<typename array_out_t::value_type, uint8_t>
-        static array_out_t ct_limbs_to_bytes(std::span<const mp_limb_t> src);
+        array_out_t ct_limbs_to_bytes(std::span<const mp_limb_t> src);
 
-        // vec to mpz 
         template <typename array_t>
-        static void array_to_mpz(const array_t& array, mpz_t num_out, WordOrder array_endianness = WordOrder::LSB);
+        void array_to_mpz(const array_t& array, mpz_t num_out, WordOrder array_endianness = WordOrder::LSB);
 
         // need constant time array copy with padding
     };
@@ -158,8 +161,6 @@ public:
         sec_array_t<uint8_t, plain_bytes> multiply_scalar(std::span<const uint8_t, cipher_bytes> ciphertext, std::span<const uint8_t, plain_bytes> scalar) const;
     };
 
-    // implements scheme 1 from the paillier paper https://link.springer.com/chapter/10.1007/3-540-48910-X_16
-
     class Encryptor {
     private:
         std::unique_ptr<detail::PublicKeyLimbs<modulus_bit_length>> pub_key_;
@@ -219,35 +220,9 @@ namespace detail {
     };
 };
 
-template <size_t mod_bit_len>
-detail::PublicKeyLimbs<mod_bit_len>::PublicKeyLimbs(const PaillierAPI<mod_bit_len>::PublicKey& key) : 
-    modulus(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.modulus)), 
-    modulus_squared(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, cipher_limbs<mod_bit_len>>>(key.modulus_squared)), 
-    generator(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.generator)) {};
+// ======== Definitions =========
 
-template <size_t modulus_bit_length>
-PaillierAPI<modulus_bit_length>::PublicKey detail::PublicKeyLimbs<modulus_bit_length>::make_public_key() {
-    return {
-        .modulus = GMPSerializer::ct_limbs_to_bytes(modulus),
-        .modulus_squared = GMPSerializer::ct_limbs_to_bytes(modulus_squared),
-        .generator = GMPSerializer::ct_limbs_to_bytes(generator)
-    };
-}
-
-template <size_t mod_bit_len>
-detail::PrivateKeyLimbs<mod_bit_len>::PrivateKeyLimbs(const PaillierAPI<mod_bit_len>::PrivateKey& key) : 
-    lcm(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.lcm)),
-    mul_inv(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.mul_inv)) {};
-
-template <size_t modulus_bit_length>
-PaillierAPI<modulus_bit_length>::PrivateKey detail::PrivateKeyLimbs<modulus_bit_length>::make_private_key() {
-    return {
-        .lcm = GMPSerializer::ct_limbs_to_bytes(lcm),
-        .mul_inv = GMPSerializer::ct_limbs_to_bytes(mul_inv)
-    };
-}
-
-// -- PaillierAPI implementations --
+// -- PaillierAPI --
 
 // TODO: rewrite using mpn with mpn_sec_* functions? 
 template <size_t modulus_bit_length>
@@ -328,11 +303,11 @@ array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modu
     auto plaintext = detail::GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>>>(input);
 
     sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>> r{};
-    detail::RNGUtils::generate_in_field(pub_key_->modulus, r);
+    detail::RNGUtils::generate_in_field<detail::plain_limbs<modulus_bit_length>>(pub_key_->modulus, r);
 
     sec_array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> r_to_n_mod_n2{};
 
-    // TODO: move this to be a data member of the Encrypto to avoid allocation cost - make sure to zero vector after each enc operation !!
+    // TODO: move this to be a data member of the Encrypto to avoid allocation cost - make sure to zero vector after each enc operation ?
     sec_vector_t<mp_limb_t> scratch_r_to_n_mod_n2(mpn_sec_powm_itch(r.size(), modulus_bit_length, pub_key_->modulus_squared.size()));  
     mpn_sec_powm(
         r_to_n_mod_n2.data(),
@@ -452,7 +427,30 @@ sec_array_t<uint8_t, PaillierAPI<modulus_bit_length>::plain_bytes> PaillierAPI<m
     return detail::GMPSerializer::ct_limbs_to_bytes<sec_array_t<uint8_t, plain_bytes>>(result_limbs);
 };
 
-// -- detail namespace implementations -- 
+// -- detail --
+
+template <size_t len>
+bool detail::WordUtils::ct_is_zero(std::span<const mp_limb_t, len> num) {
+    mp_limb_t acc = static_cast<mp_limb_t>(0);
+
+    for (auto&& limb : num)
+        acc |= limb;
+
+    return acc == static_cast<mp_limb_t>(0);
+}
+
+template <size_t len>
+bool detail::WordUtils::ct_is_less_than(std::span<const mp_limb_t, len> num_1, std::span<const mp_limb_t, len> num_2) {
+    sec_array_t<mp_limb_t, len> scratch;
+    mp_limb_t borrow = mpn_sub_n(
+        scratch.data(),
+        num_1.data(),
+        num_2.data(),
+        len
+    );
+
+    return borrow == static_cast<mp_limb_t>(1);
+}
 
 template <size_t limb_length>
 void detail::RNGUtils::generate_prime(mpz_t prime, int prime_test_reps) {
@@ -563,6 +561,43 @@ void detail::GMPSerializer::array_to_mpz(const array_t& array, mpz_t num, WordOr
         WORD_NUM_UNUSED_BITS,
         array.data()
     );
+}
+
+template <size_t mod_bit_len>
+detail::PublicKeyLimbs<mod_bit_len>::PublicKeyLimbs(const PaillierAPI<mod_bit_len>::PublicKey& key) : 
+    modulus(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.modulus)), 
+    modulus_squared(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, cipher_limbs<mod_bit_len>>>(key.modulus_squared)), 
+    generator(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.generator)) {};
+
+template <size_t modulus_bit_length>
+PaillierAPI<modulus_bit_length>::PublicKey detail::PublicKeyLimbs<modulus_bit_length>::make_public_key() {
+    return {
+        .modulus = GMPSerializer::ct_limbs_to_bytes(modulus),
+        .modulus_squared = GMPSerializer::ct_limbs_to_bytes(modulus_squared),
+        .generator = GMPSerializer::ct_limbs_to_bytes(generator)
+    };
+}
+
+template <size_t mod_bit_len>
+detail::PrivateKeyLimbs<mod_bit_len>::PrivateKeyLimbs(const PaillierAPI<mod_bit_len>::PrivateKey& key) : 
+    lcm(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.lcm)),
+    mul_inv(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.mul_inv)) {};
+
+template <size_t modulus_bit_length>
+PaillierAPI<modulus_bit_length>::PrivateKey detail::PrivateKeyLimbs<modulus_bit_length>::make_private_key() {
+    return {
+        .lcm = GMPSerializer::ct_limbs_to_bytes(lcm),
+        .mul_inv = GMPSerializer::ct_limbs_to_bytes(mul_inv)
+    };
+}
+
+template <size_t len>
+void detail::RNGUtils::generate_in_field(std::span<const mp_limb_t, len> bound, std::span<mp_limb_t, len> out) {   
+    RandomNumberGenerator::generate(out);   
+  
+    // TODO: this needs to be improved. pure rejection sampling too slow
+    while (!WordUtils::ct_is_less_than<len>(out, bound) || WordUtils::ct_is_zero<len>(out))
+        RandomNumberGenerator::generate(out);   
 }
 
 #endif
