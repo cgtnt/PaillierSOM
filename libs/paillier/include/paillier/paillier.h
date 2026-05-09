@@ -5,14 +5,16 @@
 #include <array>
 #include <span>
 #include <gmpxx.h>
+#include <vector>
+#include <memory>
 
 // -- API container types --
 
-// template <typename T>
-// using vector_t = std::vector<T>;
-//
-// template <typename T>
-// using sec_vector_t = std::vector<T>; // TODO: secure vector with memory zeroing
+template <typename T>
+using vector_t = std::vector<T>;
+
+template <typename T>
+using sec_vector_t = std::vector<T>; // TODO: secure vector with memory zeroing
 
 template <typename T, size_t N>
 using array_t = std::array<T, N>;
@@ -30,21 +32,20 @@ namespace detail {
     class RNGUtils {
     public:
         // FIXME: this is not guaranteed to be CSRNG - change source of randomness 
+        // TODO: get rid of this class and just keep generate as a func of RNGUtils
         class RandomNumberGenerator {
         public:
             RandomNumberGenerator() = delete;
             
-            static void generate(std::span<mp_limb_t> buffer);
+            static void generate(std::span<mp_limb_t> num_out);
         };
 
-        static bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);
+        static bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);            
 
-        template <size_t bytes>
+        template <size_t limb_length>
         static void generate_prime(mpz_t prime, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
 
-        // TODO: this rng should generate the num limb by limb? 
-        static void generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> out);
-    // rejection sampling?
+        static void generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> num_out);
         
     };
 
@@ -79,36 +80,30 @@ namespace detail {
         template <typename array_out_t>
         requires 
             std::same_as<typename array_out_t::value_type, uint8_t>
-        static array_out_t to_array(const mpz_t num);
+        static array_out_t mpz_to_array(const mpz_t num_out);
 
-        // those should be constant time 
-        // assume in_array num of bits is divisible by word size of out_array? 
-        template <typename array_in_t, typename array_out_t>
+        template <typename array_out_t>
         requires 
-            std::same_as<typename array_in_t::value_type, uint8_t> &&
             std::same_as<typename array_out_t::value_type, mp_limb_t>
-        static  array_out_t ct_bytes_to_limb(const array_in_t& src);
+        static array_out_t ct_bytes_to_limbs(std::span<const uint8_t> src);
 
-        template <typename array_in_t, typename array_out_t>
+        template <typename array_out_t>
         requires 
-            std::same_as<typename array_in_t::value_type, mp_limb_t> &&
             std::same_as<typename array_out_t::value_type, uint8_t>
-        static  array_out_t ct_limb_to_bytes(const array_in_t& src);
+        static array_out_t ct_limbs_to_bytes(std::span<const mp_limb_t> src);
 
         // vec to mpz 
         template <typename array_t>
-        static void to_mpz(const array_t& vec, mpz_t num, WordOrder array_endianness = WordOrder::LSB);
+        static void array_to_mpz(const array_t& array, mpz_t num_out, WordOrder array_endianness = WordOrder::LSB);
 
         // need constant time array copy with padding
     };
 
-    // -- gmp array sizes --
+    template <size_t modulus_bit_length>
+    struct PublicKeyLimbs;
 
     template <size_t modulus_bit_length>
-    constexpr size_t plain_limbs = WordUtils::get_word_length<mp_limb_t>(modulus_bit_length);
-
-    template <size_t modulus_bit_length>
-    constexpr size_t cipher_limbs = 2 * plain_limbs<modulus_bit_length>;
+    struct PrivateKeyLimbs;
 };
 
 
@@ -167,25 +162,90 @@ public:
 
     class Encryptor {
     private:
-        PublicKey pub_key_;
+        std::unique_ptr<detail::PublicKeyLimbs<modulus_bit_length>> pub_key_;
 
     public:
-        Encryptor(PublicKey pub_key) : pub_key_(pub_key) {};
+        inline explicit Encryptor(PublicKey pub_key) : 
+            pub_key_(std::make_unique<detail::PublicKeyLimbs<modulus_bit_length>>(std::move(pub_key))) {};
 
         array_t<uint8_t, cipher_bytes> encrypt(std::span<const uint8_t, plain_bytes> plaintext) const;
     };
 
     class Decryptor {
     private:
-        PrivateKey priv_key_;
+        std::unique_ptr<detail::PrivateKeyLimbs<modulus_bit_length>> priv_key_;
+        std::unique_ptr<detail::PublicKeyLimbs<modulus_bit_length>> pub_key_;
 
     public:
-        Decryptor(PrivateKey priv_key) : priv_key_(priv_key) {};
+        inline explicit Decryptor(KeyPair keypair) : 
+            priv_key_(std::make_unique<detail::PrivateKeyLimbs<modulus_bit_length>>(std::move(keypair.priv_key))),
+            pub_key_(std::make_unique<detail::PublicKeyLimbs<modulus_bit_length>>(std::move(keypair.pub_key))) {};
 
         sec_array_t<uint8_t, plain_bytes> decrypt(std::span<const uint8_t, cipher_bytes> ciphertext) const;
     };
 
 };
+
+namespace detail {
+    // -- gmp array sizes --
+
+    template <size_t modulus_bit_length>
+    constexpr size_t plain_limbs = WordUtils::get_word_length<mp_limb_t>(modulus_bit_length);
+
+    template <size_t modulus_bit_length>
+    constexpr size_t cipher_limbs = 2 * plain_limbs<modulus_bit_length>;
+
+    // -- internal key types 
+    
+    template <size_t modulus_bit_length>
+    struct PublicKeyLimbs {
+        array_t<mp_limb_t, plain_limbs<modulus_bit_length>> modulus;
+        array_t<mp_limb_t, cipher_limbs<modulus_bit_length>> modulus_squared;
+        array_t<mp_limb_t, plain_limbs<modulus_bit_length>> generator;
+        
+        explicit PublicKeyLimbs(const PaillierAPI<modulus_bit_length>::PublicKey& key);
+
+        PaillierAPI<modulus_bit_length>::PublicKey make_public_key();
+    };
+
+    template <size_t modulus_bit_length>
+    struct PrivateKeyLimbs {  
+        sec_array_t<mp_limb_t, plain_limbs<modulus_bit_length>> lcm;
+        sec_array_t<mp_limb_t, plain_limbs<modulus_bit_length>> mul_inv;
+
+        explicit PrivateKeyLimbs(const PaillierAPI<modulus_bit_length>::PrivateKey& key);
+        
+        PaillierAPI<modulus_bit_length>::PrivateKey make_private_key();
+    };
+};
+
+template <size_t mod_bit_len>
+detail::PublicKeyLimbs<mod_bit_len>::PublicKeyLimbs(const PaillierAPI<mod_bit_len>::PublicKey& key) : 
+    modulus(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.modulus)), 
+    modulus_squared(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, cipher_limbs<mod_bit_len>>>(key.modulus_squared)), 
+    generator(GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.generator)) {};
+
+template <size_t modulus_bit_length>
+PaillierAPI<modulus_bit_length>::PublicKey detail::PublicKeyLimbs<modulus_bit_length>::make_public_key() {
+    return {
+        .modulus = GMPSerializer::ct_limbs_to_bytes(modulus),
+        .modulus_squared = GMPSerializer::ct_limbs_to_bytes(modulus_squared),
+        .generator = GMPSerializer::ct_limbs_to_bytes(generator)
+    };
+}
+
+template <size_t mod_bit_len>
+detail::PrivateKeyLimbs<mod_bit_len>::PrivateKeyLimbs(const PaillierAPI<mod_bit_len>::PrivateKey& key) : 
+    lcm(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.lcm)),
+    mul_inv(GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, plain_limbs<mod_bit_len>>>(key.mul_inv)) {};
+
+template <size_t modulus_bit_length>
+PaillierAPI<modulus_bit_length>::PrivateKey detail::PrivateKeyLimbs<modulus_bit_length>::make_private_key() {
+    return {
+        .lcm = GMPSerializer::ct_limbs_to_bytes(lcm),
+        .mul_inv = GMPSerializer::ct_limbs_to_bytes(mul_inv)
+    };
+}
 
 // -- PaillierAPI implementations --
 
@@ -235,17 +295,16 @@ PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::KeyGen
     mpz_init(mul_inv);
     mpz_invert(mul_inv, fi, modulo); // TODO: error handling? 
     
-    // TODO: change these vectors to arrays of fixed lengths (lengths defined in PaillierSystem
     // TODO: change this to big endian at some point? would need converion functions betwene them then
     auto pub_key = PublicKey {
-        .modulus = detail::GMPSerializer::to_array<array_t<uint8_t, plain_bytes>>(modulo),
-        .modulus_squared = detail::GMPSerializer::to_array<array_t<uint8_t, cipher_bytes>>(modulo_squared),
-        .generator = detail::GMPSerializer::to_array<array_t<uint8_t, plain_bytes>>(generator)
+        .modulus = detail::GMPSerializer::mpz_to_array<array_t<uint8_t, plain_bytes>>(modulo),
+        .modulus_squared = detail::GMPSerializer::mpz_to_array<array_t<uint8_t, cipher_bytes>>(modulo_squared),
+        .generator = detail::GMPSerializer::mpz_to_array<array_t<uint8_t, plain_bytes>>(generator)
     };
 
     auto priv_key = PrivateKey {
-        .lcm = detail::GMPSerializer::to_array<sec_array_t<uint8_t, plain_bytes>>(lcm),
-        .mul_inv = detail::GMPSerializer::to_array<sec_array_t<uint8_t, plain_bytes>>(mul_inv)
+        .lcm = detail::GMPSerializer::mpz_to_array<sec_array_t<uint8_t, plain_bytes>>(lcm),
+        .mul_inv = detail::GMPSerializer::mpz_to_array<sec_array_t<uint8_t, plain_bytes>>(mul_inv)
     };
 
     mpz_clear(modulo);
@@ -263,22 +322,135 @@ PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::KeyGen
     };
 };
 
+// TODO: clean
 template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modulus_bit_length>::Encryptor::encrypt(std::span<const uint8_t, plain_bytes> plaintext) const {
+array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modulus_bit_length>::Encryptor::encrypt(std::span<const uint8_t, plain_bytes> input) const {
+    auto plaintext = detail::GMPSerializer::ct_bytes_to_limbs<sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>>>(input);
 
-    sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>> random{}; // generate random here
-    // need number < N so thsi wont work on its own
-    //rng.generate(random); // TODO: check if secure
+    sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>> r{};
+    detail::RNGUtils::generate_in_field(pub_key_->modulus, r);
+
+    sec_array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> r_to_n_mod_n2{};
+
+    // TODO: move this to be a data member of the Encrypto to avoid allocation cost - make sure to zero vector after each enc operation !!
+    sec_vector_t<mp_limb_t> scratch_r_to_n_mod_n2(mpn_sec_powm_itch(r.size(), modulus_bit_length, pub_key_->modulus_squared.size()));  
+    mpn_sec_powm(
+        r_to_n_mod_n2.data(),
+        r.data(), r.size(),
+        pub_key_->modulus.data(), modulus_bit_length, // THIS NEEDS TO BE NUMBER OF BITS
+        pub_key_->modulus_squared.data(), pub_key_->modulus_squared.size(),
+        scratch_r_to_n_mod_n2.data()
+    );
+
+    sec_array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> mn{};
+
+    sec_vector_t<mp_limb_t> scratch_mn(mpn_sec_mul_itch(plaintext.size(), pub_key_->modulus.size()));
+    mpn_sec_mul(
+        mn.data(),
+        plaintext.data(), plaintext.size(),
+        pub_key_->modulus.data(), pub_key_->modulus.size(),
+        scratch_mn.data()
+    );
+
+    sec_array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> g_to_m_mod_n2{};
+
+    sec_vector_t<mp_limb_t> scratch_inter_add_g_to_m(mpn_sec_add_1_itch(mn.size()));
+    mpn_sec_add_1(
+        g_to_m_mod_n2.data(),
+        mn.data(), mn.size(),
+        static_cast<mp_limb_t>(1),
+        scratch_inter_add_g_to_m.data()
+    );
+
+    sec_array_t<mp_limb_t, 2 * detail::cipher_limbs<modulus_bit_length>> g_to_m_times_r_to_n{};
+
+    sec_vector_t<mp_limb_t> scratch_g_to_m_times_r_to_n(mpn_sec_mul_itch(r_to_n_mod_n2.size(), g_to_m_mod_n2.size()));
+    mpn_sec_mul(
+        g_to_m_times_r_to_n.data(),
+        r_to_n_mod_n2.data(), r_to_n_mod_n2.size(),
+        g_to_m_mod_n2.data(), g_to_m_mod_n2.size(),
+        scratch_g_to_m_times_r_to_n.data()
+    );
+
+    sec_vector_t<mp_limb_t> scratch_remainder(mpn_sec_div_r_itch(g_to_m_times_r_to_n.size(), pub_key_->modulus_squared.size()));
+    mpn_sec_div_r(
+        g_to_m_times_r_to_n.data(), g_to_m_times_r_to_n.size(),
+        pub_key_->modulus_squared.data(), pub_key_->modulus_squared.size(),
+        scratch_remainder.data()
+    );
+
+    // need to now take cipher bits of product_big (div remainder) as result
+    array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> result_limbs;
     
+    for (size_t idx = 0; idx < result_limbs.size(); ++idx)
+        result_limbs[idx] = g_to_m_times_r_to_n[idx];
 
+    return detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, cipher_bytes>>(result_limbs);
+
+    // zero the scratch space here if moved to be a data member
 };
 
-// template <size_t modulus_bit_length>
-// sec_array_t<uint8_t, PaillierSystem<modulus_bit_length>::plain_bytes> PaillierSystem<modulus_bit_length>::Decryptor::decrypt(std::span<const uint8_t, cipher_bytes> ciphertext) const {
-// sec_array_t<uint8_t> 
-//     
-//};
-//
+
+template <size_t modulus_bit_length>
+sec_array_t<uint8_t, PaillierAPI<modulus_bit_length>::plain_bytes> PaillierAPI<modulus_bit_length>::Decryptor::decrypt(std::span<const uint8_t, cipher_bytes> input) const {
+    auto ciphertext = detail::GMPSerializer::ct_bytes_to_limbs<array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>>>(input);
+
+    array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> c_to_lambda_mod_n2{};
+
+    vector_t<mp_limb_t> scratch_c_to_lambda_mod_n2(mpn_sec_powm_itch(ciphertext.size(), modulus_bit_length, pub_key_->modulus_squared.size()));  
+    mpn_sec_powm(
+        c_to_lambda_mod_n2.data(),
+        ciphertext.data(), ciphertext.size(),
+        priv_key_->lcm.data(), modulus_bit_length, // THIS NEEDS TO BE NUMBER OF BITS
+        pub_key_->modulus_squared.data(), pub_key_->modulus_squared.size(),
+        scratch_c_to_lambda_mod_n2.data()
+    );
+
+    array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> inter_sub_L_of_c_to_lambda{};
+
+    vector_t<mp_limb_t> scratch_inter_sub_L(mpn_sec_sub_1_itch(c_to_lambda_mod_n2.size()));
+    mpn_sec_sub_1(
+        inter_sub_L_of_c_to_lambda.data(),
+        c_to_lambda_mod_n2.data(), c_to_lambda_mod_n2.size(),
+        static_cast<mp_limb_t>(1),
+        scratch_inter_sub_L.data()
+    );
+
+    array_t<mp_limb_t, detail::cipher_limbs<modulus_bit_length>> L_of_c_to_lambda{};
+
+    vector_t<mp_limb_t> scratch_inter_L_div(mpn_sec_div_qr_itch(inter_sub_L_of_c_to_lambda.size(), pub_key_->modulus.size()));
+    mpn_sec_div_qr(
+        L_of_c_to_lambda.data(), 
+        inter_sub_L_of_c_to_lambda.data(), inter_sub_L_of_c_to_lambda.size(),
+        pub_key_->modulus.data(), pub_key_->modulus.size(),
+        scratch_inter_L_div.data()
+    );
+
+    sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length> + detail::cipher_limbs<modulus_bit_length>> L_times_mul_inv{};
+
+    sec_vector_t<mp_limb_t> scratch_L_times_mul_inv(mpn_sec_mul_itch(L_of_c_to_lambda.size(), priv_key_->mul_inv.size()));
+    mpn_sec_mul(
+        L_times_mul_inv.data(),
+        L_of_c_to_lambda.data(), L_of_c_to_lambda.size(),
+        priv_key_->mul_inv.data(), priv_key_->mul_inv.size(),
+        scratch_L_times_mul_inv.data()
+    );
+
+    sec_vector_t<mp_limb_t> scratch_remainder(mpn_sec_div_r_itch(L_times_mul_inv.size(), pub_key_->modulus.size()));
+    mpn_sec_div_r(
+        L_times_mul_inv.data(), L_times_mul_inv.size(),
+        pub_key_->modulus.data(), pub_key_->modulus.size(),
+        scratch_remainder.data()
+    );
+
+    // need to now take plain bits of product_big (div remainder) as result
+    sec_array_t<mp_limb_t, detail::plain_limbs<modulus_bit_length>> result_limbs;
+    
+    for (size_t idx = 0; idx < result_limbs.size(); ++idx)
+        result_limbs[idx] = L_times_mul_inv[idx];
+
+    return detail::GMPSerializer::ct_limbs_to_bytes<sec_array_t<uint8_t, plain_bytes>>(result_limbs);
+};
 
 // -- detail namespace implementations -- 
 
@@ -297,7 +469,7 @@ void detail::RNGUtils::generate_prime(mpz_t prime, int prime_test_reps) {
         buffer[0] = buffer[0] | detail::WordUtils::limb_msb_mask;
         buffer[limb_length - 1] = buffer[limb_length - 1] | detail::WordUtils::limb_lsb_mask;
 
-        GMPSerializer::to_mpz(buffer, candidate, WordOrder::MSB);
+        GMPSerializer::array_to_mpz(buffer, candidate, WordOrder::MSB);
     }
     
     mpz_set(prime, candidate);
@@ -305,14 +477,11 @@ void detail::RNGUtils::generate_prime(mpz_t prime, int prime_test_reps) {
     mpz_clear(candidate);
 }
 
-//void detail::RNGUtils::generate_in_field(std::span<mp_limb_t> bound, std::span<mp_limb_t> out) {
-    
-//}
 
 template <typename array_out_t>
 requires 
     std::same_as<typename array_out_t::value_type, uint8_t>
-array_out_t detail::GMPSerializer::to_array(const mpz_t num) {
+array_out_t detail::GMPSerializer::mpz_to_array(const mpz_t num) {
     constexpr size_t word_size = sizeof(typename array_out_t::value_type);
 
     // TODO: should this throw exception if the dest array is not big enough or is it user's responsibility
@@ -334,11 +503,10 @@ array_out_t detail::GMPSerializer::to_array(const mpz_t num) {
 }
 
 // this works only for little endian input vec due to shifting in limb
-template <typename array_in_t, typename array_out_t>
+template <typename array_out_t>
 requires 
-    std::same_as<typename array_in_t::value_type, uint8_t> &&
     std::same_as<typename array_out_t::value_type, mp_limb_t>
-array_out_t detail::GMPSerializer::ct_bytes_to_limb(const array_in_t& src) {
+array_out_t detail::GMPSerializer::ct_bytes_to_limbs(std::span<const uint8_t> src) {
     array_out_t result{};
     
     constexpr size_t limb_size = sizeof(mp_limb_t);
@@ -360,11 +528,10 @@ array_out_t detail::GMPSerializer::ct_bytes_to_limb(const array_in_t& src) {
 }
 
 // this produces little endian vector due to shifting in limb
-template <typename array_in_t, typename array_out_t>
+template <typename array_out_t>
 requires 
-    std::same_as<typename array_in_t::value_type, mp_limb_t> &&
     std::same_as<typename array_out_t::value_type, uint8_t>
-array_out_t detail::GMPSerializer::ct_limb_to_bytes(const array_in_t& src) {
+array_out_t detail::GMPSerializer::ct_limbs_to_bytes(std::span<const mp_limb_t> src) {
     array_out_t result{};
    
     constexpr size_t limb_size = sizeof(mp_limb_t);
@@ -384,7 +551,7 @@ array_out_t detail::GMPSerializer::ct_limb_to_bytes(const array_in_t& src) {
 }
 
 template <typename array_t>
-void detail::GMPSerializer::to_mpz(const array_t& array, mpz_t num, WordOrder array_endianness) {
+void detail::GMPSerializer::array_to_mpz(const array_t& array, mpz_t num, WordOrder array_endianness) {
     constexpr size_t word_size = sizeof(typename array_t::value_type);
 
     mpz_import(
