@@ -1,6 +1,8 @@
 add_library(paillier STATIC
-    src/paillier.cpp
     include/paillier/paillier.h
+    src/paillier_math_core.h
+    src/utils.h
+    src/utils.cpp
 )
 
 find_path(GMP_INCLUDE_DIR gmpxx.h)
