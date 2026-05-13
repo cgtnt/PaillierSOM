@@ -123,23 +123,6 @@ template <size_t mod_bit_len>
 PaillierAPI<mod_bit_len>::HomomorphicEvaluator::HomomorphicEvaluator(const PublicKey& pub_key) : 
     pub_key_(make_public_key_limbs(pub_key)) {};
 
-// template <size_t modulus_bit_length>
-// PaillierAPI<modulus_bit_length>::PublicKey detail::PublicKeyLimbs<modulus_bit_length>::make_public_key() {
-//     return {
-//         .modulus = GMPSerializer::ct_limbs_to_bytes(modulus),
-//         .modulus_squared = GMPSerializer::ct_limbs_to_bytes(modulus_squared),
-//         .generator = GMPSerializer::ct_limbs_to_bytes(generator)
-//     };
-// }
-
-// template <size_t modulus_bit_length>
-// PaillierAPI<modulus_bit_length>::PrivateKey detail::PrivateKeyLimbs<modulus_bit_length>::make_private_key() {
-//     return {
-//         .lcm = GMPSerializer::ct_limbs_to_bytes(lcm),
-//         .mul_inv = GMPSerializer::ct_limbs_to_bytes(mul_inv)
-//     };
-// }
-
 template <size_t modulus_bit_length>
 PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::generate_keypair() {
     auto key_pair_limbs = MathCore::generate_keypair();
