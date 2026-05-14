@@ -24,12 +24,15 @@ namespace detail {
 
 namespace RNGUtils {
     constexpr int RABIN_MILLER_DEFAULT_REPS = 56;
+    constexpr size_t GENERATE_IN_FIELD_SECURITY_BITS = 256; // NIST.SP.800-57pt1r5 sec 5.6.1.1
 
+    // TODO: this uses mpz functions for primality testing and thus isnt constant time 
     bool is_prime(const mpz_t candidate, int rabin_miller_reps = RABIN_MILLER_DEFAULT_REPS);            
 
     // FIXME: this is not guaranteed to be CSRNG - change source of randomness 
     void generate_random(std::span<mp_limb_t> num_out);
 
+    // TODO: this uses mpz functions for primality testing and thus isnt constant time 
     template <size_t limb_length>
     void generate_prime(mpz_t prime_out, int prime_test_reps = RABIN_MILLER_DEFAULT_REPS);
 
@@ -110,15 +113,20 @@ namespace GMPSecureWrapper {
 }
 
 // -- definitions --
-//
 
 template <size_t len>
 void RNGUtils::generate_in_field(std::span<const mp_limb_t, len> bound, std::span<mp_limb_t, len> out) {   
-    generate_random(out);   
-  
-    // TODO: this needs to be improved. pure rejection sampling too slow - check https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
-    while (!WordUtils::ct_is_less_than<len>(out, bound) || WordUtils::ct_is_zero<len>(out))
-        generate_random(out);   
+    // implements the simple modular method from NIST.SP.800-90Ar1
+
+    constexpr size_t buffer_size = len + WordUtils::get_word_length<mp_limb_t>(GENERATE_IN_FIELD_SECURITY_BITS);
+    sec_array_t<mp_limb_t, buffer_size> buffer;
+
+    generate_random(buffer);   
+ 
+    GMPSecureWrapper::mod(buffer, bound);
+    
+    for (size_t i = 0; i < out.size(); ++i)
+        out[i] = buffer[i];
 }
 
 template <size_t limb_length>
