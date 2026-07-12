@@ -13,7 +13,7 @@ private:
     std::vector<float> centroids_flat;
 
     inline size_t get_idx_(size_t x, size_t y) const {
-        return x * x_dim_ + y;
+        return x * y_dim_ * vec_dim_ + y * vec_dim_;
     }
 
 public:
@@ -43,8 +43,10 @@ public:
     inline const Model& get_model() const {
         return *global_model_;
     }
+
+    const Model& update_model(); // should take as arg decryped sums, counts
 };
 
-class Coordinator {
+class CoordinatorManager {
 
 };
