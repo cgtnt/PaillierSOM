@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <span>
+#include <memory>
 
 constexpr size_t PAILLIER_KEY_BITS = 4096;
 using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
@@ -16,7 +17,6 @@ private:
     }
 
 public:
-
     Model(size_t x_d, size_t y_d, size_t vec_d);
 
     inline size_t get_x_dim() { return x_dim_; };
@@ -35,17 +35,16 @@ public:
 
 class ModelHandler {
 private:
-    Model global_model_;
+    std::unique_ptr<Model> global_model_;
 
 public:
-    const Model& initialize_model();
+    explicit ModelHandler(std::unique_ptr<Model> model);
 
     inline const Model& get_model() const {
-        return global_model_;
+        return *global_model_;
     }
 };
 
 class Coordinator {
-
 
 };
