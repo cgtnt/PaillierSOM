@@ -3,6 +3,7 @@
 
 #include <gmpxx.h>
 #include <span>
+#include <cstring>
 
 #include "utils.h"
 
@@ -121,10 +122,10 @@ PaillierMathCore<modulus_bit_length>::KeyPairLimbs PaillierMathCore<modulus_bit_
 
 template <size_t modulus_bit_length>
 array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::encrypt(std::span<const mp_limb_t, plain_limbs> plaintext, const PublicKeyLimbs& pub_key) {
-    sec_array_t<mp_limb_t, plain_limbs> r{};
+    sec_array_t<mp_limb_t, plain_limbs> r;
     RNGUtils::generate_in_field<plain_limbs>(pub_key.modulus, r);
 
-    sec_array_t<mp_limb_t, cipher_limbs> r_to_n_mod_n2{};
+    sec_array_t<mp_limb_t, cipher_limbs> r_to_n_mod_n2;
     GMPSecureWrapper::powm(
         r, 
         pub_key.modulus, 
@@ -132,21 +133,21 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
         r_to_n_mod_n2
     );
 
-    sec_array_t<mp_limb_t, cipher_limbs> mn{};
+    sec_array_t<mp_limb_t, cipher_limbs> mn;
     GMPSecureWrapper::mul(
         plaintext,
         pub_key.modulus,
         mn
     );
 
-    sec_array_t<mp_limb_t, cipher_limbs> g_to_m_mod_n2{};
+    sec_array_t<mp_limb_t, cipher_limbs> g_to_m_mod_n2;
     GMPSecureWrapper::add_1(
         mn,
         static_cast<mp_limb_t>(1),
         g_to_m_mod_n2
     );
 
-    sec_array_t<mp_limb_t, 2 * cipher_limbs> g_to_m_times_r_to_n{};
+    sec_array_t<mp_limb_t, 2 * cipher_limbs> g_to_m_times_r_to_n;
     GMPSecureWrapper::mul(
         r_to_n_mod_n2,
         g_to_m_mod_n2,
@@ -160,9 +161,8 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
 
     // need to now take cipher bits of product_big (div remainder) as result
     array_t<mp_limb_t, cipher_limbs> result_limbs;
-    
-    for (size_t idx = 0; idx < result_limbs.size(); ++idx)
-        result_limbs[idx] = g_to_m_times_r_to_n[idx];
+   
+    std::memcpy(result_limbs.data(), g_to_m_times_r_to_n.data(), result_limbs.size() * sizeof(mp_limb_t));
 
     return result_limbs;
 };
@@ -170,7 +170,7 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
 
 template <size_t modulus_bit_length>
 sec_array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::plain_limbs> PaillierMathCore<modulus_bit_length>::decrypt(std::span<const mp_limb_t, cipher_limbs> ciphertext, const KeyPairLimbs& key_pair) {
-    array_t<mp_limb_t, cipher_limbs> c_to_lambda_mod_n2{};
+    array_t<mp_limb_t, cipher_limbs> c_to_lambda_mod_n2;
     GMPSecureWrapper::powm(
         ciphertext,
         key_pair.priv_key.lcm,
@@ -178,21 +178,21 @@ sec_array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::plain_limbs> Pailli
         c_to_lambda_mod_n2
     );
 
-    array_t<mp_limb_t, cipher_limbs> inter_sub_L_of_c_to_lambda{};
+    array_t<mp_limb_t, cipher_limbs> inter_sub_L_of_c_to_lambda;
     GMPSecureWrapper::sub_1(
         c_to_lambda_mod_n2, 
         static_cast<mp_limb_t>(1),
         inter_sub_L_of_c_to_lambda
     );
 
-    array_t<mp_limb_t, cipher_limbs> L_of_c_to_lambda{};
+    array_t<mp_limb_t, cipher_limbs> L_of_c_to_lambda;
     GMPSecureWrapper::div_mod(
         inter_sub_L_of_c_to_lambda,
         key_pair.pub_key.modulus,
         L_of_c_to_lambda
     );
 
-    sec_array_t<mp_limb_t, plain_limbs + cipher_limbs> L_times_mul_inv{};
+    sec_array_t<mp_limb_t, plain_limbs + cipher_limbs> L_times_mul_inv;
     GMPSecureWrapper::mul(
         L_of_c_to_lambda,
         key_pair.priv_key.mul_inv,
@@ -207,15 +207,14 @@ sec_array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::plain_limbs> Pailli
     // need to now take plain bits of product_big (div remainder) as result
     sec_array_t<mp_limb_t, plain_limbs> result_limbs;
     
-    for (size_t idx = 0; idx < result_limbs.size(); ++idx)
-        result_limbs[idx] = L_times_mul_inv[idx];
+    std::memcpy(result_limbs.data(), L_times_mul_inv.data(), result_limbs.size() * sizeof(mp_limb_t));
 
     return result_limbs;
 };
 
 template <size_t modulus_bit_length>
 array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::add(std::span<const mp_limb_t, cipher_limbs> ciphertext1, std::span<const mp_limb_t, cipher_limbs> ciphertext2, const PublicKeyLimbs& pub_key) {
-    array_t<mp_limb_t, 2 * cipher_limbs> ciphers_mul{};
+    array_t<mp_limb_t, 2 * cipher_limbs> ciphers_mul;
     GMPSecureWrapper::mul(
         ciphertext1,
         ciphertext2,
@@ -229,22 +228,21 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
 
     array_t<mp_limb_t, cipher_limbs> result_limbs;
     
-    for (size_t idx = 0; idx < result_limbs.size(); ++idx)
-        result_limbs[idx] = ciphers_mul[idx];
+    std::memcpy(result_limbs.data(), ciphers_mul.data(), result_limbs.size() * sizeof(mp_limb_t));
 
     return result_limbs;
 }
 
 template <size_t modulus_bit_length>
 array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::add_plain(std::span<const mp_limb_t, cipher_limbs> ciphertext, std::span<const mp_limb_t, plain_limbs> plaintext, const PublicKeyLimbs& pub_key) {
-    sec_array_t<mp_limb_t, cipher_limbs> mn{};
+    sec_array_t<mp_limb_t, cipher_limbs> mn;
     GMPSecureWrapper::mul(
         plaintext,
         pub_key.modulus,
         mn
     );
 
-    sec_array_t<mp_limb_t, cipher_limbs> g_to_m_mod_n2{};
+    sec_array_t<mp_limb_t, cipher_limbs> g_to_m_mod_n2;
     GMPSecureWrapper::add_1(
         mn,
         static_cast<mp_limb_t>(1),
@@ -256,7 +254,7 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
 
 template <size_t modulus_bit_length>
 array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::multiply_scalar(std::span<const mp_limb_t, cipher_limbs> ciphertext, std::span<const mp_limb_t, plain_limbs> scalar, const PublicKeyLimbs& pub_key) {
-    sec_array_t<mp_limb_t, cipher_limbs> cipher_pow_k_mod_n2{};
+    sec_array_t<mp_limb_t, cipher_limbs> cipher_pow_k_mod_n2;
     GMPSecureWrapper::powm(
         ciphertext,
         scalar,
