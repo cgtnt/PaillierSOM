@@ -2,17 +2,9 @@
 
 #include <cstring>
 
-Model::Model(size_t x_d, size_t y_d, size_t vec_d) : x_dim_(x_d), y_dim_(y_d), vec_dim_(vec_d) {
-    centroids_flat.resize(x_dim_ * y_dim_ * vec_dim_, 0);
-};
-
-ModelHandler::ModelHandler(Model& model)
-    : global_model_(model) {};
-
 EncryptedUpdateAccumulator::EncryptedUpdateAccumulator(size_t blocks) {
     enc_blocks_.resize(blocks, 0);
 }
-
 
 std::span<uint8_t, Paillier::cipher_bytes> EncryptedUpdateAccumulator::get_block(size_t block_id) {
     return std::span<uint8_t, Paillier::cipher_bytes>(&enc_blocks_[block_id * Paillier::cipher_bytes], Paillier::cipher_bytes);
@@ -31,4 +23,31 @@ void EncryptedUpdateAccumulator::add_block(size_t block_id, std::span<const uint
 ModelUpdate::ModelUpdate(size_t total_features) {
     sums.resize(total_features, 0);
     counts.resize(total_features, 0);
+}
+
+
+void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update) {
+    size_t vec_dim = model.get_vec_dim();
+    size_t x_dim = model.get_x_dim();
+    size_t y_dim = model.get_y_dim();
+
+    GridView<const float> sums_view(x_dim, y_dim, vec_dim, update.sums);
+    GridView<const float> counts_view(x_dim, y_dim, 1, update.counts);
+
+    for (size_t x = 0; x < x_dim; ++x) {
+        for (size_t y = 0; y < y_dim; ++y) {
+            auto model_vec = model.get_vec(x, y);
+            auto sums_vec = sums_view.get_vec(x, y);
+            auto count = counts_view.get_vec(x, y)[0];
+
+            // TODO: can this be vectorized instead of using for loop?
+            for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
+                model_vec[v_idx] = sums_vec[v_idx] / count;
+        }
+    }
+}
+
+template<typename DataProvider>
+void ModelTrainer::train_update(GridView<const float> model, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& out) {
+
 }
