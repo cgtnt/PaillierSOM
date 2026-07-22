@@ -37,6 +37,10 @@ public:
     }
 };
 
+struct EuclideanSquaredDistance {
+    static float calculate(std::span<const float> a, std::span<const float> b) noexcept;
+};
+
 struct ModelUpdate {
     std::vector<float> sums;
     std::vector<float> counts;
@@ -48,8 +52,87 @@ class ModelTrainer {
 public:
     static void update_model(GridView<float> model, const ModelUpdate& update);
 
-    template<typename DataProvider>
-    static void train_update(GridView<const float> model, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& out); // TODO: what else args this needs
+    template<typename DataProvider, typename DistanceMetric>
+    static void train_update(GridView<const float> model, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& update_scratch, ModelUpdate& out) {
+        auto x_dim = model.get_x_dim();
+        auto y_dim = model.get_y_dim();
+        auto vec_dim = model.get_vec_dim();
+
+        GridView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch.sums);
+        GridView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch.counts);
+
+        std::ranges::fill(update_scratch.sums, 0);
+        std::ranges::fill(update_scratch.counts, 0);
+
+        GridView<float> out_sums_view(x_dim, y_dim, vec_dim, out.sums);
+        GridView<float> out_counts_view(x_dim, y_dim, 1, out.counts);
+
+        std::ranges::fill(out.sums, 0);
+        std::ranges::fill(out.counts, 0);
+
+        auto data_point = training_data_provider.next_vec();
+        while (data_point) {
+            float min_dist = std::numeric_limits<float>::infinity();
+            size_t bmu_x_idx = 0, bmu_y_idx = 0;
+
+            // find BMU
+            for (size_t x = 0; x < x_dim; ++x) {
+                for (size_t y = 0; y < y_dim; ++y) {
+                    auto centroid = model.get_vec(x, y);
+
+                    auto dist = DistanceMetric::calculate(centroid, data_point);
+                    if (dist < min_dist) {
+                        min_dist = dist;
+                        bmu_x_idx = x, bmu_y_idx = y;
+                    }
+                }
+            }
+            
+            // add vec to bmu without applying nbhd function
+
+            // TODO: can this be vectorized instead of using for loop?
+            auto sum_to_update = temp_sums_view.get_vec(bmu_x_idx, bmu_y_idx);
+            for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
+                sum_to_update[v_idx] += data_point[v_idx];
+
+            temp_counts_view.get_vec(bmu_x_idx, bmu_y_idx)[0] += 1;
+            
+            // read next data point 
+            data_point = training_data_provider.next_vec();
+        }
+
+        float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
+
+
+        // applying nbhd function to grid
+        for (size_t src_x = 0; src_x < x_dim; ++src_x) {
+            for (size_t src_y = 0; src_y < y_dim; ++src_y) {
+                float src_count = temp_counts_view.get_vec(src_x, src_y)[0];
+
+                if (src_count == 0)
+                    continue;
+
+                auto src_sums = temp_sums_view.get_vec(src_x, src_y);
+
+                for (size_t dest_x = 0; dest_x < x_dim; ++dest_x) {
+                    for (size_t dest_y = 0; dest_y < y_dim; ++dest_y) {
+                        auto dist_x = static_cast<float>(src_x) - dest_x;
+                        auto dist_y = static_cast<float>(src_y) - dest_y;
+                        float grid_dist_sq = (dist_x * dist_x) + (dist_y * dist_y);
+
+                        float theta = std::exp(grid_dist_sq * inv_sq_sigma);
+
+                        auto dest_sums = out_sums_view.get_vec(dest_x, dest_y);
+                        auto dest_counts = out_counts_view.get_vec(dest_x, dest_y);
+                        
+                        dest_counts[0] += src_count * theta;
+                        for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
+                            dest_sums[v_idx] += src_sums[v_idx] * theta;
+                    }
+                }
+            }
+        }
+    }
 };
 
 
@@ -197,6 +280,7 @@ private:
     std::vector<uint8_t> local_enc_buffer_;
     std::vector<uint8_t> local_plain_buffer_;
     ModelUpdate local_update_buffer_;
+    ModelUpdate local_update_scratch_;
 
 public:
     DataHostManager(const Paillier::KeyPair& keypair)
@@ -223,6 +307,7 @@ public:
         local_enc_buffer_.resize(num_blocks * Paillier::cipher_bytes, 0);
         local_plain_buffer_.resize(num_blocks * Paillier::plain_bytes, 0);
         local_update_buffer_ = ModelUpdate(total_features);
+        local_update_scratch_ = ModelUpdate(total_features);
     }
 
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
@@ -233,7 +318,7 @@ public:
         GridView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
 
         // this actual training, encryption should be ran in another thread?  -- stuff below this line
-        ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_buffer_);
+        ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
         UpdatePackingStrategy::quantize_and_pack(local_update_buffer_, feature_quantization_infos_, padding_bits_, local_plain_buffer_);
 
         size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quantization_infos_, padding_bits_);

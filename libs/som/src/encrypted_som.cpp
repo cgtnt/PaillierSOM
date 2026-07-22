@@ -1,6 +1,13 @@
 #include "../include/som/encrypted_som.h"
 
 #include <cstring>
+#include <limits>
+
+constexpr float ZERO_EPSILON_THRESHOLD = 1e-7f;
+
+inline bool is_zero(float num) {
+    return std::fabs(num) < ZERO_EPSILON_THRESHOLD;
+}
 
 EncryptedUpdateAccumulator::EncryptedUpdateAccumulator(size_t blocks) {
     enc_blocks_.resize(blocks, 0);
@@ -40,6 +47,9 @@ void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update
             auto sums_vec = sums_view.get_vec(x, y);
             auto count = counts_view.get_vec(x, y)[0];
 
+            if (is_zero(count))
+                continue;
+
             // TODO: can this be vectorized instead of using for loop?
             for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
                 model_vec[v_idx] = sums_vec[v_idx] / count;
@@ -47,7 +57,14 @@ void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update
     }
 }
 
-template<typename DataProvider>
-void ModelTrainer::train_update(GridView<const float> model, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& out) {
+float EuclideanSquaredDistance::calculate(std::span<const float> a, std::span<const float> b) noexcept {
+    float dist = 0;
 
+    for (size_t i = 0; i < a.size(); ++i) {
+        float coor_diff = a[i] - b[i];
+        dist += coor_diff * coor_diff;
+    }   
+
+    return dist;
 }
+
