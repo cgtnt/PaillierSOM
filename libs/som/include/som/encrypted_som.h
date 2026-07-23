@@ -8,6 +8,7 @@
 #include <optional>
 #include <memory>
 #include <algorithm>
+#include <fstream>
 
 constexpr size_t PAILLIER_KEY_BITS = 4096;
 using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
@@ -103,7 +104,6 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-
         // applying nbhd function to grid
         for (size_t src_x = 0; src_x < x_dim; ++src_x) {
             for (size_t src_y = 0; src_y < y_dim; ++src_y) {
@@ -172,8 +172,6 @@ public:
 
     std::span<const uint8_t> get_accumulator() const;
 
-    // these blocks should be alligned and treated in such a way to match paillier encrryption blocks that will be received 
-    // actual interpretation of blocks (extracting features, access to specific bytes) to be done by packer/unpacker according to the QuantizationInfo array
     void add_block(size_t block_id, std::span<const uint8_t, Paillier::cipher_bytes> block, const Paillier::HomomorphicEvaluator& evaluator);
 };
 
@@ -246,20 +244,34 @@ public:
         }
 
         // TODO: save model here 
+
     }
 };
 
 
 // DATA HOST EXECUTABLE
 //
+constexpr size_t DEFAULT_BIN_READER_BUFFER_SIZE = 64 * 1024 * 1024; // desired size of buffer in num of bytes 
 
 class BinFileDatasetProvider { 
-    // should load data vectors from source in chunks (the actual file reader impl)
-    // manage ^ that with internal state
-    // 
+private:
+    size_t vec_dim_;
+
+    std::string filepath_;
+    std::ifstream file_;
+    std::vector<float> buffer_;
+
+    size_t current_vec_idx_;
+    size_t current_vec_count_;
+    
+    bool load_next_chunk();
+
 public:
+    BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b = DEFAULT_BIN_READER_BUFFER_SIZE);
+
     std::optional<std::span<const float>> next_vector();
 
+    void reset();
 };
 
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
