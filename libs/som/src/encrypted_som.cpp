@@ -116,4 +116,5 @@ std::optional<std::span<const float>> BinFileDatasetProvider::next_vector() {
 void BinFileDatasetProvider::reset() {
     file_.clear();
     file_.seekg(0, std::ios::beg);
+    load_next_chunk();
 }
