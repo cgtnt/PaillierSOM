@@ -104,7 +104,7 @@ bool BinFileDatasetProvider::load_next_chunk() {
     return true;
 }
 
-std::optional<std::span<const float>> BinFileDatasetProvider::next_vector() {
+std::optional<std::span<const float>> BinFileDatasetProvider::next_vec() {
     if (current_vec_idx_ >= current_vec_count_)
         if (!load_next_chunk())
             return std::nullopt;

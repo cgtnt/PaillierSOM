@@ -29,9 +29,14 @@ public:
     GridView(size_t x_d, size_t y_d, size_t vec_d, std::span<T> data) 
         : x_dim_(x_d), y_dim_(y_d), vec_dim_(vec_d), data_(data) {};
 
+    template<typename U>
+    GridView(const GridView<U>& other)
+        : x_dim_(other.get_x_dim()), y_dim_(other.get_y_dim()), vec_dim_(other.get_vec_dim()), data_(other.data()) {};
+
     inline size_t get_x_dim() const { return x_dim_; }
     inline size_t get_y_dim() const { return y_dim_; }
     inline size_t get_vec_dim() const { return vec_dim_; }
+    inline std::span<T> data() const { return data_; }
 
     inline std::span<T> get_vec(size_t x, size_t y) const {
         return data_.subspan(get_idx_(x,y ), vec_dim_);
@@ -81,7 +86,7 @@ public:
                 for (size_t y = 0; y < y_dim; ++y) {
                     auto centroid = model.get_vec(x, y);
 
-                    auto dist = DistanceMetric::calculate(centroid, data_point);
+                    auto dist = DistanceMetric::calculate(centroid, *data_point);
                     if (dist < min_dist) {
                         min_dist = dist;
                         bmu_x_idx = x, bmu_y_idx = y;
@@ -94,7 +99,7 @@ public:
             // TODO: can this be vectorized instead of using for loop?
             auto sum_to_update = temp_sums_view.get_vec(bmu_x_idx, bmu_y_idx);
             for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
-                sum_to_update[v_idx] += data_point[v_idx];
+                sum_to_update[v_idx] += (*data_point)[v_idx];
 
             temp_counts_view.get_vec(bmu_x_idx, bmu_y_idx)[0] += 1;
             
@@ -205,7 +210,7 @@ public:
         const std::vector<float>& nbhd_radii,
         const std::vector<QuantizationInfo>& feature_quantization_infos
     ) {
-        std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
+        std::vector<float> model_data(x_dim * y_dim * vec_dim, 0); // TODO: global model initialization to be done here
         GridView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
@@ -244,7 +249,6 @@ public:
         }
 
         // TODO: save model here 
-
     }
 };
 
@@ -269,7 +273,7 @@ private:
 public:
     BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b = DEFAULT_BIN_READER_BUFFER_SIZE);
 
-    std::optional<std::span<const float>> next_vector();
+    std::optional<std::span<const float>> next_vec();
 
     void reset();
 };
