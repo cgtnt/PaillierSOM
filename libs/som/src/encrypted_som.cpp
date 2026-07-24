@@ -202,10 +202,49 @@ void InOrderUpdatePackingStrategy::quantize_and_pack(
 ) {
     std::ranges::fill(packed_out, 0);
 
-       
+    
 }
 
 
 
+void DataHostLocalEmulator::initialize_job(
+    size_t x_dim, size_t y_dim, size_t vec_dim,
+    size_t num_aggregations, 
+    const std::vector<QuantizationInfo>& feature_quant_infos,
+    const QuantizationInfo& counts_quant_info
+) {
+    host_manager_->initialize_job(
+        x_dim, y_dim, vec_dim,
+        num_aggregations,
+        feature_quant_infos,
+        counts_quant_info, 
+        std::make_unique<BinFileDatasetProvider>(vec_dim, data_filepath_)
+    );
+}
 
+void DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd_radius) {
+   // in a real datahost impl here the mdoel would be serialized and sent over network
+    // the receiving network handler would then deserialie it into std::span<const float> and pass to DataHostManager 
+    host_manager_->start_epoch(model, nbhd_radius);   
+}
 
+void DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
+    auto updates = host_manager_->get_enc_updates();
+
+    for (size_t block_idx = 0; block_idx < updates.size(); ++block_idx) {
+        std::span<uint8_t, Paillier::cipher_bytes> block(
+            &updates[block_idx * Paillier::cipher_bytes],
+            Paillier::cipher_bytes
+        );
+        accumulator.add_block(block_idx, block, evaluator);
+    }
+}
+
+void DataHostLocalEmulator::start_decryption(std::span<const uint8_t> ciphertext) {
+    host_manager_->start_decryption(ciphertext);
+}
+
+void DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
+    auto plain = host_manager_->get_decrypted();
+    std::memcpy(out.data(), plain.data(), plain.size());
+}

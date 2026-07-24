@@ -203,10 +203,17 @@ public:
 class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
-    virtual void begin_epoch(std::span<const float> model, float nbhd_radius) = 0;   
+    virtual void initialize_job(
+        size_t x_dim, size_t y_dim, size_t vec_dim,
+        size_t num_aggregations, 
+        const std::vector<QuantizationInfo>& feature_quant_infos,
+        const QuantizationInfo& counts_quant_info
+    ) = 0;
+
+    virtual void start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
     virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0; // maybe just fetch here and accumualte in main loop?
 
-    virtual void request_decryption(std::span<const uint8_t> ciphertext) = 0;
+    virtual void start_decryption(std::span<const uint8_t> ciphertext) = 0;
     virtual void fetch_decrypted(std::span<uint8_t> out) = 0;
 
     virtual ~DataHost() = default;
@@ -256,21 +263,28 @@ public:
         EncryptedUpdateAccumulator accumulator(num_blocks);
         ModelUpdate update_buffer(model_data.size());
 
+        for (auto&& data_host : data_hosts_)
+            data_host->initialize_job(
+                x_dim, y_dim, vec_dim,
+                num_aggregations,
+                feature_quant_infos,
+                counts_quant_info
+            );
+
         // training epochs
         for (auto&& nbhd_radius : nbhd_radii) {
             // signal to begin training
             for (auto&& data_host : data_hosts_)
-                data_host->begin_epoch(model_data, nbhd_radius);
+                data_host->start_epoch(model_data, nbhd_radius);
 
             // receiveing trainign updates
             for (auto&& data_host : data_hosts_) {
                 data_host->fetch_and_accumulate_updates(accumulator, evaluator_);
-                //accumulator.add_block(block_idx, received_block, evaluator);
             }
 
             // decryption of updates
             auto& decryption_host = data_hosts_[0];
-            decryption_host->request_decryption(accumulator.get_accumulator());       
+            decryption_host->start_decryption(accumulator.get_accumulator());       
             
             decryption_host->fetch_decrypted(decrypted_blocks);
 
@@ -412,12 +426,26 @@ public:
 
 class DataHostLocalEmulator : public DataHost {
 private:
-    DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider> host_manager_;
+    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
+    std::string data_filepath_;
 
 public:
-    void begin_epoch(std::span<const float> model, float nbhd_radius) override;   
+    DataHostLocalEmulator(
+        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
+        std::string_view data_filepath
+    ) 
+    : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
+
+    void initialize_job(
+        size_t x_dim, size_t y_dim, size_t vec_dim,
+        size_t num_aggregations, 
+        const std::vector<QuantizationInfo>& feature_quant_infos,
+        const QuantizationInfo& counts_quant_inf
+    ) override;
+
+    void start_epoch(std::span<const float> model, float nbhd_radius) override;   
     void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
 
-    void request_decryption(std::span<const uint8_t> ciphertext) override;
+    void start_decryption(std::span<const uint8_t> ciphertext) override;
     void fetch_decrypted(std::span<uint8_t> out) override;
 };
