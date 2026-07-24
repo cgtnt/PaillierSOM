@@ -22,7 +22,12 @@ std::span<const uint8_t> EncryptedUpdateAccumulator::get_accumulator() const {
     return std::span<const uint8_t>(enc_blocks_.data(), enc_blocks_.size());
 };
 
-void EncryptedUpdateAccumulator::add_block(size_t block_id, std::span<const uint8_t, Paillier::cipher_bytes> block, const Paillier::HomomorphicEvaluator& evaluator) {
+void EncryptedUpdateAccumulator::add_block(
+    size_t block_id,
+    std::span<const uint8_t,
+    Paillier::cipher_bytes> block,
+    const Paillier::HomomorphicEvaluator& evaluator
+) {
     auto current = get_block(block_id);
     auto result = evaluator.add(current, block);
     std::memcpy(current.data(), result.data(), current.size());
@@ -133,3 +138,71 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
     for (size_t i = 0; i < model.size(); ++i)
         model[i] = feature_distributions[i % features_count](engine);
 }
+
+
+size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
+    std::span<const QuantizationInfo> feature_quant_infos,
+    const QuantizationInfo& count_quant_info,
+    size_t padding_bits,
+    size_t num_centroids
+) {
+    constexpr size_t bits_per_block = Paillier::plain_bytes * 8;
+
+    size_t blocks_count = 0;
+    size_t used_bits_in_block = 0;
+
+    for (size_t c = 0; c < num_centroids; ++c) {
+        // packing of each feature
+        for (auto&& info : feature_quant_infos) {
+            size_t bits = info.feature_info.bits_precision + padding_bits;
+            
+            if (used_bits_in_block + bits > bits_per_block) {
+                ++blocks_count;
+                used_bits_in_block = bits;
+            } else {
+                used_bits_in_block += bits;
+            }
+        }
+
+        // packing of count
+        size_t bits = count_quant_info.feature_info.bits_precision + padding_bits;
+        if (used_bits_in_block + bits > bits_per_block) {
+            ++blocks_count;
+            used_bits_in_block = bits;
+        } else {
+            used_bits_in_block += bits;
+        }
+    }
+
+    if (used_bits_in_block > 0)
+        ++blocks_count;
+
+    return blocks_count;
+}
+
+void InOrderUpdatePackingStrategy::unpack_and_dequantize(
+    std::span<const uint8_t> packed_update,
+    std::span<const QuantizationInfo> feature_quant_infos,
+    const QuantizationInfo& counts_quant_info,
+    size_t padding_bits,
+    ModelUpdate& unpacked_out
+) {
+
+}
+
+void InOrderUpdatePackingStrategy::quantize_and_pack(
+    const ModelUpdate& update,
+    std::span<const QuantizationInfo> feature_quant_infos,
+    const QuantizationInfo& counts_quant_info,
+    size_t padding_bits,
+    std::span<uint8_t> packed_out
+) {
+    std::ranges::fill(packed_out, 0);
+
+    
+}
+
+
+
+
+

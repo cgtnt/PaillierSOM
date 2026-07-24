@@ -37,6 +37,8 @@ public:
     inline size_t get_x_dim() const { return x_dim_; }
     inline size_t get_y_dim() const { return y_dim_; }
     inline size_t get_vec_dim() const { return vec_dim_; }
+
+    inline size_t size() const { return x_dim_ * y_dim_; }
     inline std::span<T> data() const { return data_; }
 
     inline std::span<T> get_vec(size_t x, size_t y) const {
@@ -155,11 +157,28 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
 };
 
 struct InOrderUpdatePackingStrategy {
-    static size_t calculate_num_blocks(std::span<const QuantizationInfo> feature_quantization_infos, size_t padding_bits);
+    static size_t calculate_num_blocks(
+        std::span<const QuantizationInfo> feature_quant_infos,
+        const QuantizationInfo& counts_quant_info,
+        size_t padding_bits,
+        size_t num_centroids = 1
+    );
 
-    static void unpack_and_dequantize(std::span<const uint8_t> packed_update, std::span<const QuantizationInfo> feature_quantization_infos, size_t padding_bits, ModelUpdate& unpacked_out);
+    static void unpack_and_dequantize(
+        std::span<const uint8_t> packed_update,
+        std::span<const QuantizationInfo> feature_quantization_infos,
+        const QuantizationInfo& counts_quant_info,
+        size_t padding_bits,
+        ModelUpdate& unpacked_out
+    );
 
-    static void quantize_and_pack(const ModelUpdate& update, std::span<const QuantizationInfo> feature_quantization_infos, size_t padding_bits, std::span<uint8_t> packed_out); // TODO: implement
+    static void quantize_and_pack(
+        const ModelUpdate& update,
+        std::span<const QuantizationInfo> feature_quantization_infos,
+        const QuantizationInfo& counts_quant_info,
+        size_t padding_bits,
+        std::span<uint8_t> packed_out
+    );
 };
 
 // COORDINATOR EXECUTABLE
@@ -182,6 +201,7 @@ public:
 class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
+// TODO: make this an abstract class - vtable lookup overhead neglible compared to network call after it
 
     void begin_epoch(std::span<const float> model, float nbhd_radius);   
     void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator); // maybe just fetch here and accumualte in main loop?
@@ -209,14 +229,15 @@ public:
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations,
         const std::vector<float>& nbhd_radii,
-        const std::vector<QuantizationInfo>& feature_quantization_infos,
+        const std::vector<QuantizationInfo>& feature_quant_infos,
+        const QuantizationInfo& counts_quant_info,
         std::function<void (std::span<float>, std::span<FeatureInfo>)> model_init_strategy = 
             [](std::span<float> model, std::span<FeatureInfo> feature_infos) { bounded_random_model_init(model, feature_infos); }
     ) {
         std::vector<FeatureInfo> feature_infos;
         std::transform(
-            feature_quantization_infos.begin(), 
-            feature_quantization_infos.end(),
+            feature_quant_infos.begin(), 
+            feature_quant_infos.end(),
             std::back_inserter(feature_infos),
             [](const QuantizationInfo& q_info) { return q_info.feature_info; }
         );
@@ -227,7 +248,7 @@ public:
         GridView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quantization_infos, padding_bits);
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, model_view.size());
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
         ModelUpdate update_buffer(model_data.size());
@@ -253,7 +274,7 @@ public:
             decryption_host.fetch_decrypted(decrypted_blocks);
 
             // unpacking and dequantization
-            UpdatePackingStrategy::unpack_and_dequantize(decrypted_blocks, feature_quantization_infos, padding_bits, update_buffer);
+            UpdatePackingStrategy::unpack_and_dequantize(decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
             
             // model update
             ModelTrainingStrategy::update_model(model_view, update_buffer);
@@ -301,7 +322,8 @@ private:
     std::unique_ptr<DataProvider> data_provider_;
     size_t padding_bits_;
     size_t x_dim_, y_dim_, vec_dim_;
-    std::vector<QuantizationInfo> feature_quantization_infos_;
+    std::vector<QuantizationInfo> feature_quant_infos_;
+    QuantizationInfo counts_quant_info_;
 
     std::vector<float> model_weights_;
     std::vector<uint8_t> local_enc_buffer_;
@@ -316,7 +338,8 @@ public:
     void initialize_job( // TOOD: some kind of success/fail flag on return + state machine 
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
-        const std::vector<QuantizationInfo>& feature_quantization_infos,
+        const std::vector<QuantizationInfo>& feature_quant_infos,
+        const QuantizationInfo& counts_quant_info,
         std::unique_ptr<DataProvider>&& data_provider
     ) {
         padding_bits_ = std::ceil(std::log2(num_aggregations));
@@ -325,10 +348,11 @@ public:
         vec_dim_ = vec_dim;
 
         data_provider_ = std::move(data_provider);
-        feature_quantization_infos_ = feature_quantization_infos;
+        feature_quant_infos_ = feature_quant_infos;
+        counts_quant_info_ = counts_quant_info;
 
         size_t total_features = x_dim * y_dim * vec_dim;
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quantization_infos, padding_bits_);
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, x_dim_ * y_dim_);
 
         model_weights_.resize(total_features, 0);
         local_enc_buffer_.resize(num_blocks * Paillier::cipher_bytes, 0);
@@ -346,9 +370,9 @@ public:
 
         // this actual training, encryption should be ran in another thread?  -- stuff below this line
         ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
-        UpdatePackingStrategy::quantize_and_pack(local_update_buffer_, feature_quantization_infos_, padding_bits_, local_plain_buffer_);
+        UpdatePackingStrategy::quantize_and_pack(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
 
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quantization_infos_, padding_bits_);
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos_, counts_quant_info_, padding_bits_, model_view.size());
 
         for (size_t block_idx = 0; block_idx < num_blocks; ++block_idx) {
             auto block = std::span<uint8_t, Paillier::plain_bytes>(local_plain_buffer_[block_idx * Paillier::plain_bytes]);
