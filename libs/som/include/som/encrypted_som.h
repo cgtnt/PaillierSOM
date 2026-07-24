@@ -9,6 +9,7 @@
 #include <memory>
 #include <algorithm>
 #include <fstream>
+#include <functional>
 
 constexpr size_t PAILLIER_KEY_BITS = 4096;
 using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
@@ -141,12 +142,17 @@ public:
 };
 
 
-struct QuantizationInfo {
-    float offset; 
-    float scale; // should this be calculated from bits_precision? probably yes.
+struct FeatureInfo {
+    float min_value;
+    float max_value;
     size_t bits_precision;
 };
 
+struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, which is parsed from a config file
+    float offset; 
+    float scale; 
+    FeatureInfo feature_info;
+};
 
 struct InOrderUpdatePackingStrategy {
     static size_t calculate_num_blocks(std::span<const QuantizationInfo> feature_quantization_infos, size_t padding_bits);
@@ -155,13 +161,6 @@ struct InOrderUpdatePackingStrategy {
 
     static void quantize_and_pack(const ModelUpdate& update, std::span<const QuantizationInfo> feature_quantization_infos, size_t padding_bits, std::span<uint8_t> packed_out); // TODO: implement
 };
-
-struct DefaultModelSerializationStrategy {
-    static std::span<const uint8_t> serialize(std::span<const float> flat_model); // use reinterpret cast or soemthign for this instead of allocating new stuff
-
-    static void deserialize(std::span<const uint8_t> serialzied_model, GridView<float> out);
-};
-
 
 // COORDINATOR EXECUTABLE
 //
@@ -184,15 +183,17 @@ class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
 
-    void begin_epoch(std::span<const uint8_t> serialized_model, float nbhd_radius);   
+    void begin_epoch(std::span<const float> model, float nbhd_radius);   
     void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator); // maybe just fetch here and accumualte in main loop?
 
     void request_decryption(std::span<const uint8_t> ciphertext);
     void fetch_decrypted(std::span<uint8_t> out);
 };
 
+void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
+
 // this class to be instantiated after parsing config from CLI
-template<typename UpdatePackingStrategy, typename ModelSerializationStrategy, typename ModelTrainingStrategy>
+template<typename UpdatePackingStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
     std::vector<DataHost> data_hosts_;
@@ -204,13 +205,25 @@ public:
         const Paillier::PublicKey& pub_key
     ) : data_hosts_(std::move(data_hosts)), evaluator_(pub_key) {}
 
-    void train(
+    std::vector<float> train(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations,
         const std::vector<float>& nbhd_radii,
-        const std::vector<QuantizationInfo>& feature_quantization_infos
+        const std::vector<QuantizationInfo>& feature_quantization_infos,
+        std::function<void (std::span<float>, std::span<FeatureInfo>)> model_init_strategy = 
+            [](std::span<float> model, std::span<FeatureInfo> feature_infos) { bounded_random_model_init(model, feature_infos); }
     ) {
-        std::vector<float> model_data(x_dim * y_dim * vec_dim, 0); // TODO: global model initialization to be done here
+        std::vector<FeatureInfo> feature_infos;
+        std::transform(
+            feature_quantization_infos.begin(), 
+            feature_quantization_infos.end(),
+            std::back_inserter(feature_infos),
+            [](const QuantizationInfo& q_info) { return q_info.feature_info; }
+        );
+
+        std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
+        model_init_strategy(model_data, feature_infos);
+
         GridView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
@@ -223,11 +236,9 @@ public:
         for (auto&& nbhd_radius : nbhd_radii) {
             EncryptedUpdateAccumulator accumulator(num_blocks);
 
-            auto serialized_model = ModelSerializationStrategy::serialize(model_data);
-
             // signal to begin training
             for (auto&& data_host : data_hosts_)
-                data_host.begin_epoch(serialized_model, nbhd_radius);
+                data_host.begin_epoch(model_data, nbhd_radius);
 
             // receiveing trainign updates
             for (auto&& data_host : data_hosts_) {
@@ -248,7 +259,7 @@ public:
             ModelTrainingStrategy::update_model(model_view, update_buffer);
         }
 
-        // TODO: save model here 
+        return model_data;    
     }
 };
 
@@ -281,7 +292,7 @@ public:
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
 // api of this will also need to change - stream enc blocks instead of storing whole
 // need thread safety if this will be used by async network controller
-template<typename UpdatePackingStrategy, typename ModelSerializationStrategy, typename ModelTrainingStrategy, typename DataProvider>
+template<typename UpdatePackingStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
 private:
     Paillier::Encryptor encryptor_;

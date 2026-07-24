@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <exception>
+#include <random>
 
 constexpr float ZERO_EPSILON_THRESHOLD = 1e-7f;
 
@@ -117,4 +118,18 @@ void BinFileDatasetProvider::reset() {
     file_.clear();
     file_.seekg(0, std::ios::beg);
     load_next_chunk();
+}
+
+void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos) {
+    std::random_device rd;
+    std::mt19937 engine(rd());
+
+    std::vector<std::uniform_real_distribution<float>> feature_distributions;
+    auto features_count = feature_infos.size();
+
+    for (auto&& info : feature_infos)
+        feature_distributions.emplace_back(info.min_value, info.max_value);
+
+    for (size_t i = 0; i < model.size(); ++i)
+        model[i] = feature_distributions[i % features_count](engine);
 }
