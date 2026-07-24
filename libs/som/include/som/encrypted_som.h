@@ -196,18 +196,20 @@ public:
     std::span<const uint8_t> get_accumulator() const;
 
     void add_block(size_t block_id, std::span<const uint8_t, Paillier::cipher_bytes> block, const Paillier::HomomorphicEvaluator& evaluator);
+
+    void clear();
 };
 
 class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
-// TODO: make this an abstract class - vtable lookup overhead neglible compared to network call after it
+    virtual void begin_epoch(std::span<const float> model, float nbhd_radius) = 0;   
+    virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0; // maybe just fetch here and accumualte in main loop?
 
-    void begin_epoch(std::span<const float> model, float nbhd_radius);   
-    void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator); // maybe just fetch here and accumualte in main loop?
+    virtual void request_decryption(std::span<const uint8_t> ciphertext) = 0;
+    virtual void fetch_decrypted(std::span<uint8_t> out) = 0;
 
-    void request_decryption(std::span<const uint8_t> ciphertext);
-    void fetch_decrypted(std::span<uint8_t> out);
+    virtual ~DataHost() = default;
 };
 
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
@@ -216,12 +218,12 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
 template<typename UpdatePackingStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
-    std::vector<DataHost> data_hosts_;
+    std::vector<std::unique_ptr<DataHost>> data_hosts_;
     Paillier::HomomorphicEvaluator evaluator_;
 
 public:
     CoordinatorManager(
-        std::vector<DataHost>&& data_hosts,
+        std::vector<std::unique_ptr<DataHost>>&& data_hosts,
         const Paillier::PublicKey& pub_key
     ) : data_hosts_(std::move(data_hosts)), evaluator_(pub_key) {}
 
@@ -251,33 +253,34 @@ public:
         size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, model_view.size());
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
+        EncryptedUpdateAccumulator accumulator(num_blocks);
         ModelUpdate update_buffer(model_data.size());
 
         // training epochs
         for (auto&& nbhd_radius : nbhd_radii) {
-            EncryptedUpdateAccumulator accumulator(num_blocks);
-
             // signal to begin training
             for (auto&& data_host : data_hosts_)
-                data_host.begin_epoch(model_data, nbhd_radius);
+                data_host->begin_epoch(model_data, nbhd_radius);
 
             // receiveing trainign updates
             for (auto&& data_host : data_hosts_) {
-                data_host.fetch_and_accumulate_updates(accumulator, evaluator_);
+                data_host->fetch_and_accumulate_updates(accumulator, evaluator_);
                 //accumulator.add_block(block_idx, received_block, evaluator);
             }
 
             // decryption of updates
             auto& decryption_host = data_hosts_[0];
-            decryption_host.request_decryption(accumulator.get_accumulator());       
+            decryption_host->request_decryption(accumulator.get_accumulator());       
             
-            decryption_host.fetch_decrypted(decrypted_blocks);
+            decryption_host->fetch_decrypted(decrypted_blocks);
 
             // unpacking and dequantization
             UpdatePackingStrategy::unpack_and_dequantize(decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
             
             // model update
             ModelTrainingStrategy::update_model(model_view, update_buffer);
+
+            accumulator.clear();
         }
 
         return model_data;    
@@ -320,11 +323,14 @@ private:
     Paillier::Decryptor decryptor_;
 
     std::unique_ptr<DataProvider> data_provider_;
+
     size_t padding_bits_;
-    size_t x_dim_, y_dim_, vec_dim_;
+    size_t num_blocks_;
+
     std::vector<QuantizationInfo> feature_quant_infos_;
     QuantizationInfo counts_quant_info_;
 
+    size_t x_dim_, y_dim_, vec_dim_;
     std::vector<float> model_weights_;
     std::vector<uint8_t> local_enc_buffer_;
     std::vector<uint8_t> local_plain_buffer_;
@@ -352,30 +358,30 @@ public:
         counts_quant_info_ = counts_quant_info;
 
         size_t total_features = x_dim * y_dim * vec_dim;
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, x_dim_ * y_dim_);
+        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, x_dim_ * y_dim_);
 
         model_weights_.resize(total_features, 0);
-        local_enc_buffer_.resize(num_blocks * Paillier::cipher_bytes, 0);
-        local_plain_buffer_.resize(num_blocks * Paillier::plain_bytes, 0);
+        local_enc_buffer_.resize(num_blocks_ * Paillier::cipher_bytes, 0);
+        local_plain_buffer_.resize(num_blocks_ * Paillier::plain_bytes, 0);
         local_update_buffer_ = ModelUpdate(total_features);
         local_update_scratch_ = ModelUpdate(total_features);
     }
 
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
-        // train on local data, quantize and pack updates with PackingStrategy, encrypt packed updates into a local buffer
         // TODO: check that trainign isnt alredy in progress if this will be async
         model_weights_.assign(model_weights.begin(), model_weights.end());
 
         GridView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
 
-        // this actual training, encryption should be ran in another thread?  -- stuff below this line
+        // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
         ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
         UpdatePackingStrategy::quantize_and_pack(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
 
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos_, counts_quant_info_, padding_bits_, model_view.size());
-
-        for (size_t block_idx = 0; block_idx < num_blocks; ++block_idx) {
-            auto block = std::span<uint8_t, Paillier::plain_bytes>(local_plain_buffer_[block_idx * Paillier::plain_bytes]);
+        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+            std::span<const uint8_t, Paillier::plain_bytes> block(
+                &local_plain_buffer_[block_idx * Paillier::plain_bytes],
+                Paillier::plain_bytes
+            );
             auto enc_block = encryptor_.encrypt(block);
             std::memcpy(&local_enc_buffer_[block_idx * Paillier::cipher_bytes], enc_block.data(), enc_block.size());
         }
@@ -386,12 +392,32 @@ public:
         return local_enc_buffer_;
     }
 
-    void start_decryption(std::span<const uint8_t> ciphertext, const Paillier::Decryptor& decryptor) {
-        // TODO: implement
+    void start_decryption(std::span<const uint8_t> ciphertext) {
+        // FIXME: this actual decryiption should be ran in another thread?  -- stuff below this line
+        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+            std::span<const uint8_t, Paillier::cipher_bytes> block(
+                &ciphertext[block_idx * Paillier::cipher_bytes],
+                Paillier::cipher_bytes
+            );
+            auto plain_block = decryptor_.decrypt(block);
+            std::memcpy(&local_plain_buffer_[block_idx * Paillier::plain_bytes], plain_block.data(), plain_block.size());
+        }
     }
 
     // TODO: need check of state if decryption is done
     std::vector<uint8_t> get_decrypted() {
         return local_plain_buffer_;
     }
+};
+
+class DataHostLocalEmulator : public DataHost {
+private:
+    DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider> host_manager_;
+
+public:
+    void begin_epoch(std::span<const float> model, float nbhd_radius) override;   
+    void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
+
+    void request_decryption(std::span<const uint8_t> ciphertext) override;
+    void fetch_decrypted(std::span<uint8_t> out) override;
 };

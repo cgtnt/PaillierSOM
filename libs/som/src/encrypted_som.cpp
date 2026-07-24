@@ -38,6 +38,9 @@ ModelUpdate::ModelUpdate(size_t total_features) {
     counts.resize(total_features, 0);
 }
 
+void EncryptedUpdateAccumulator::clear() {
+    std::ranges::fill(enc_blocks_, 0);
+}
 
 void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update) {
     size_t vec_dim = model.get_vec_dim();
@@ -199,7 +202,7 @@ void InOrderUpdatePackingStrategy::quantize_and_pack(
 ) {
     std::ranges::fill(packed_out, 0);
 
-    
+       
 }
 
 
