@@ -156,6 +156,48 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
     FeatureInfo feature_info;
 };
 
+
+class PaillierBitPacker {
+private:
+    std::span<uint8_t> out_;
+    size_t used_bits_in_block_ = 0; 
+    
+    size_t current_block_idx_ = 0;
+    size_t current_byte_idx_ = 0;
+    size_t current_bit_offset_ = 0;
+    size_t current_block_bits_used_ = 0;
+
+    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
+    
+public:
+    PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
+
+    void pack_next(uint64_t value, size_t num_bits);
+};
+
+class PaillierBitUnpacker {
+private:
+    std::span<const uint8_t> in_;
+    size_t used_bits_in_block_ = 0; 
+    
+    size_t current_block_idx_ = 0;
+    size_t current_byte_idx_ = 0;
+    size_t current_bit_offset_ = 0;
+    size_t current_block_bits_used_ = 0;
+
+    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
+    
+public:
+    PaillierBitUnpacker(std::span<const uint8_t> in) : in_(in) {};
+
+    uint64_t unpack_next(size_t num_bits);
+};
+
+struct AffineQuantizationStrategy {
+    static uint64_t quantize(float value, const QuantizationInfo& quant_info);
+    static float dequantize(uint64_t value, const QuantizationInfo& quant_info);
+};
+
 struct InOrderUpdatePackingStrategy {
     static size_t calculate_num_blocks(
         std::span<const QuantizationInfo> feature_quant_infos,
@@ -164,22 +206,77 @@ struct InOrderUpdatePackingStrategy {
         size_t num_centroids = 1
     );
 
-    static void unpack_and_dequantize(
-        std::span<const uint8_t> packed_update,
-        std::span<const QuantizationInfo> feature_quantization_infos,
-        const QuantizationInfo& counts_quant_info,
-        size_t padding_bits,
-        ModelUpdate& unpacked_out
-    );
-
+    template<typename QuantizationStrategy>
     static void quantize_and_pack(
         const ModelUpdate& update,
-        std::span<const QuantizationInfo> feature_quantization_infos,
+        std::span<const QuantizationInfo> feature_quant_infos,
         const QuantizationInfo& counts_quant_info,
         size_t padding_bits,
         std::span<uint8_t> packed_out
-    );
+    ) {
+        std::ranges::fill(packed_out, 0);
+
+        PaillierBitPacker packer(packed_out);
+
+        size_t centroids_count = update.counts.size();
+        size_t vec_dim = feature_quant_infos.size();
+
+        for (size_t centroid_idx = 0; centroid_idx < centroids_count; ++centroid_idx) {
+            // pack all feature then pack count   
+            for (size_t feature_idx = 0; feature_idx < vec_dim; ++feature_idx) {
+                const QuantizationInfo& feature_quant_info = feature_quant_infos[feature_idx];
+
+                uint64_t quantized_value = QuantizationStrategy::quantize(
+                    update.sums[centroid_idx * vec_dim + feature_idx],
+                    feature_quant_info
+                );
+                packer.pack_next(quantized_value, feature_quant_info.feature_info.bits_precision + padding_bits);
+            }
+
+            uint64_t quantized_count = QuantizationStrategy::quantize(
+                update.counts[centroid_idx],
+                counts_quant_info
+            );
+            packer.pack_next(quantized_count, counts_quant_info.feature_info.bits_precision + padding_bits);
+        }
+    }
+
+    template<typename QuantizationStrategy>
+    static void unpack_and_dequantize(
+        std::span<const uint8_t> packed_update,
+        std::span<const QuantizationInfo> feature_quant_infos,
+        const QuantizationInfo& counts_quant_info,
+        size_t padding_bits,
+        ModelUpdate& update_out
+    ) {
+        PaillierBitUnpacker unpacker(packed_update);
+
+        size_t centroids_count = update_out.counts.size();
+        size_t vec_dim = feature_quant_infos.size();
+
+        for (size_t centroid_idx = 0; centroid_idx < centroids_count; ++centroid_idx) {
+            // unpack all feature then unpack count   
+            for (size_t feature_idx = 0; feature_idx < vec_dim; ++feature_idx) {
+                const QuantizationInfo& feature_quant_info = feature_quant_infos[feature_idx];
+
+                uint64_t unpacked_value = unpacker.unpack_next(feature_quant_info.feature_info.bits_precision + padding_bits);
+                float dequantized_value = QuantizationStrategy::dequantize(
+                    unpacked_value,
+                    feature_quant_info
+                );
+                update_out.sums[centroid_idx * vec_dim + feature_idx] = dequantized_value;
+            }
+
+            uint64_t unpacked_count = unpacker.unpack_next(counts_quant_info.feature_info.bits_precision + padding_bits);
+            float dequantized_count = QuantizationStrategy::dequantize(
+                unpacked_count,
+                counts_quant_info
+            );
+            update_out.counts[centroid_idx] = dequantized_count;
+        }
+    }
 };
+
 
 // COORDINATOR EXECUTABLE
 //
@@ -222,7 +319,7 @@ public: //FIXME: this API will need to change, right now all this is synchronous
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
 
 // this class to be instantiated after parsing config from CLI
-template<typename UpdatePackingStrategy, typename ModelTrainingStrategy>
+template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
     std::vector<std::unique_ptr<DataHost>> data_hosts_;
@@ -289,7 +386,7 @@ public:
             decryption_host->fetch_decrypted(decrypted_blocks);
 
             // unpacking and dequantization
-            UpdatePackingStrategy::unpack_and_dequantize(decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
+            UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
             
             // model update
             ModelTrainingStrategy::update_model(model_view, update_buffer);
@@ -330,7 +427,7 @@ public:
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
 // api of this will also need to change - stream enc blocks instead of storing whole
 // need thread safety if this will be used by async network controller
-template<typename UpdatePackingStrategy, typename ModelTrainingStrategy, typename DataProvider>
+template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
 private:
     Paillier::Encryptor encryptor_;
@@ -389,7 +486,7 @@ public:
 
         // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
         ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
-        UpdatePackingStrategy::quantize_and_pack(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
+        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
 
         for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
             std::span<const uint8_t, Paillier::plain_bytes> block(
@@ -428,12 +525,12 @@ public:
 
 class DataHostLocalEmulator : public DataHost {
 private:
-    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
+    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
     std::string data_filepath_;
 
 public:
     DataHostLocalEmulator(
-        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
+        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
         std::string_view data_filepath
     ) 
     : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};

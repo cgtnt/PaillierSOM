@@ -143,6 +143,14 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
 }
 
 
+uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInfo& quant_info) {
+
+}
+
+float AffineQuantizationStrategy::dequantize(uint64_t value, const QuantizationInfo& quant_info) {
+
+}
+
 size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
     std::span<const QuantizationInfo> feature_quant_infos,
     const QuantizationInfo& count_quant_info,
@@ -183,137 +191,77 @@ size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
     return blocks_count;
 }
 
-void InOrderUpdatePackingStrategy::unpack_and_dequantize(
-    std::span<const uint8_t> packed_update,
-    std::span<const QuantizationInfo> feature_quant_infos,
-    const QuantizationInfo& counts_quant_info,
-    size_t padding_bits,
-    ModelUpdate& unpacked_out
-) {
 
-}
+void PaillierBitPacker::pack_next(uint64_t value, size_t num_bits) {
+    // zero the part of value not meant to be packed 
+    value &= (num_bits == 64) ? ~static_cast<uint64_t>(0) : ((static_cast<uint64_t>(1) << num_bits) - 1);
 
-class PaillierBitPacker {
-private:
-    std::span<uint8_t> out_;
-    size_t used_bits_in_block_ = 0; 
+    if (used_bits_in_block_ + num_bits > bits_per_block_) {
+        // first byte of next paillier block
+        current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
+        current_bit_offset_ = 0;
+        current_block_bits_used_ = 0;
+    }
     
-    size_t current_block_idx_ = 0;
-    size_t current_byte_idx_ = 0;
-    size_t current_bit_offset_ = 0;
-    size_t current_block_bits_used_ = 0;
+    used_bits_in_block_ += num_bits;
 
-    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
-    
-public:
-    PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
+    while (num_bits > 0) {
+        size_t space_in_byte = 8 - current_bit_offset_;
+        size_t bits_to_write = std::min(space_in_byte, num_bits);
 
-    void pack_next(uint64_t value, size_t num_bits) {
-        value &= (num_bits == 64) ? ~static_cast<uint64_t>(0) : ((static_cast<uint64_t>(1) << num_bits) - 1);
+        // read bits_to_write many MSbits from value 
+        size_t shift_read = num_bits - bits_to_write;
+        uint64_t value_to_write = (value >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_write) - 1);
 
-        if (used_bits_in_block_ + num_bits > bits_per_block_) {
-            // first byte of next paillier block
-            current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
+        // write the bits to highest unoccupied position in current byte
+        size_t shift_write = 8 - current_bit_offset_ - bits_to_write;
+        out_[current_byte_idx_] |= (value_to_write << shift_write);
+
+        current_bit_offset_ += bits_to_write; 
+        if (current_bit_offset_ == 8) {
             current_bit_offset_ = 0;
-            current_block_bits_used_ = 0;
-        }
-        
-        used_bits_in_block_ += num_bits;
-
-        while (num_bits > 0) {
-            size_t space_in_byte = 8 - current_bit_offset_;
-            size_t bits_to_write = std::min(space_in_byte, num_bits);
-    
-            size_t shift_read = num_bits - bits_to_write;
-            uint64_t value_to_write = (value >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_write) - 1);
-
-            size_t shift_write = 8 - current_bit_offset_ - bits_to_write;
-            out_[current_byte_idx_] |= (value_to_write << shift_write);
-
-            current_bit_offset_ += bits_to_write; 
-            if (current_bit_offset_ == 8) {
-                current_bit_offset_ = 0;
-                ++current_byte_idx_;
-            }
-
-            num_bits -= bits_to_write;
-        }
-    };
-};
-
-class PaillierBitUnpacker {
-private:
-    std::span<uint8_t> in_;
-    size_t used_bits_in_block_ = 0; 
-    
-    size_t current_block_idx_ = 0;
-    size_t current_byte_idx_ = 0;
-    size_t current_bit_offset_ = 0;
-    size_t current_block_bits_used_ = 0;
-
-    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
-    
-public:
-    PaillierBitUnpacker(std::span<uint8_t> in) : in_(in) {};
-
-    uint64_t unpack_next(size_t num_bits) {
-        uint64_t value = 0;
-
-        if (used_bits_in_block_ + num_bits > bits_per_block_) {
-            // first byte of next paillier block
-            current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
-            current_bit_offset_ = 0;
-            current_block_bits_used_ = 0;
-        }
-        
-        used_bits_in_block_ += num_bits;
-
-        while (num_bits > 0) {
-            size_t space_in_byte = 8 - current_bit_offset_;
-            size_t bits_to_read = std::min(space_in_byte, num_bits);
-    
-            size_t shift_read = 8 - current_bit_offset_ - bits_to_read;
-            uint64_t chunk = (in_[current_byte_idx_] >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_read) - 1);
-
-            size_t shift_write = num_bits - bits_to_read;
-            value |= (chunk << shift_write);
-
-            current_bit_offset_ += bits_to_read; 
-            if (current_bit_offset_ == 8) {
-                current_bit_offset_ = 0;
-                ++current_byte_idx_;
-            }
-
-            num_bits -= bits_to_read;
+            ++current_byte_idx_;
         }
 
-        return value;
-    };
-};
-
-void InOrderUpdatePackingStrategy::quantize_and_pack(
-    const ModelUpdate& update,
-    std::span<const QuantizationInfo> feature_quant_infos,
-    const QuantizationInfo& counts_quant_info,
-    size_t padding_bits,
-    std::span<uint8_t> packed_out
-) {
-    std::ranges::fill(packed_out, 0);
-
-    size_t centroids_count = update.counts.size();
-    size_t vec_dim = feature_quant_infos.size();
-
-
-    for (size_t centroid_idx = 0; centroid_idx < centroids_count; ++centroid_idx) {
-        // pack all feature then pack count   
-        for (size_t feature_idx = 0; feature_idx < vec_dim; ++feature_idx) {
-
-        }
-
-
+        num_bits -= bits_to_write;
     }
 }
 
+uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
+    uint64_t value = 0;
+
+    if (used_bits_in_block_ + num_bits > bits_per_block_) {
+        // first byte of next paillier block
+        current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
+        current_bit_offset_ = 0;
+        current_block_bits_used_ = 0;
+    }
+    
+    used_bits_in_block_ += num_bits;
+
+    while (num_bits > 0) {
+        size_t space_in_byte = 8 - current_bit_offset_;
+        size_t bits_to_read = std::min(space_in_byte, num_bits);
+
+        // read bits_to_read many MSbits from current byte 
+        size_t shift_read = 8 - current_bit_offset_ - bits_to_read;
+        uint64_t chunk = (in_[current_byte_idx_] >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_read) - 1);
+
+        // write the bits at highest unoccupied position inside output value
+        size_t shift_write = num_bits - bits_to_read;
+        value |= (chunk << shift_write);
+
+        current_bit_offset_ += bits_to_read; 
+        if (current_bit_offset_ == 8) {
+            current_bit_offset_ = 0;
+            ++current_byte_idx_;
+        }
+
+        num_bits -= bits_to_read;
+    }
+
+    return value;
+}
 
 
 void DataHostLocalEmulator::initialize_job(
