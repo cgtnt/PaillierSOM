@@ -402,6 +402,7 @@ public:
     }
 
     // TODO: need check of state if trianign is done
+    // FIXME: if this will be called synchronously then return span instead of vector copy, since vector is huge
     std::vector<uint8_t> get_enc_updates() {
         return local_enc_buffer_;
     }
@@ -419,6 +420,7 @@ public:
     }
 
     // TODO: need check of state if decryption is done
+    // FIXME: if this will be called synchronously then return span instead of vector copy, since vector is huge
     std::vector<uint8_t> get_decrypted() {
         return local_plain_buffer_;
     }
