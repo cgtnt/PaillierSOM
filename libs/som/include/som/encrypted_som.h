@@ -168,7 +168,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
+    const size_t bits_per_block = (Paillier::plain_bytes - 1) * 8;
     
 public:
     PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
@@ -185,7 +185,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = Paillier::plain_bytes * 8;
+    const size_t bits_per_block = (Paillier::plain_bytes - 1) * 8;
     
 public:
     PaillierBitUnpacker(std::span<const uint8_t> in) : in_(in) {};

@@ -175,7 +175,7 @@ size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
     size_t padding_bits,
     size_t num_centroids
 ) {
-    constexpr size_t bits_per_block = Paillier::plain_bytes * 8;
+    constexpr size_t bits_per_block = (Paillier::plain_bytes - 1) * 8;
 
     size_t blocks_count = 0;
     size_t used_bits_in_block = 0;
