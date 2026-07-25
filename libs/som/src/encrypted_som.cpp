@@ -4,6 +4,7 @@
 #include <exception>
 #include <random>
 
+#include <iostream>
 constexpr float ZERO_EPSILON_THRESHOLD = 1e-7f;
 
 inline bool is_zero(float num) {
@@ -305,7 +306,7 @@ void DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd
 void DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
     auto updates = host_manager_->get_enc_updates();
 
-    for (size_t block_idx = 0; block_idx < updates.size(); ++block_idx) {
+    for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
         std::span<uint8_t, Paillier::cipher_bytes> block(
             &updates[block_idx * Paillier::cipher_bytes],
             Paillier::cipher_bytes

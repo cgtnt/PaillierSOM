@@ -293,6 +293,8 @@ public:
 
     std::span<const uint8_t> get_accumulator() const;
 
+    inline size_t size() { return blocks_initialized_.size(); }
+
     void add_block(size_t block_id, std::span<const uint8_t, Paillier::cipher_bytes> block, const Paillier::HomomorphicEvaluator& evaluator);
 
     void clear();
