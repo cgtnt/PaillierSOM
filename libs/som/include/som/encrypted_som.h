@@ -55,7 +55,7 @@ struct ModelUpdate {
     std::vector<float> counts;
 
     ModelUpdate() = default;
-    ModelUpdate(size_t total_features);
+    ModelUpdate(size_t num_centroids, size_t vec_dim);
 };
 
 class ModelTrainer {
@@ -358,7 +358,10 @@ public:
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
         EncryptedUpdateAccumulator accumulator(num_blocks);
-        ModelUpdate update_buffer(model_data.size());
+        ModelUpdate update_buffer(
+            model_view.get_x_dim() * model_view.get_y_dim(), 
+            model_view.get_vec_dim()
+        );
 
         for (auto&& data_host : data_hosts_)
             data_host->initialize_job(
@@ -474,8 +477,8 @@ public:
         model_weights_.resize(total_features, 0);
         local_enc_buffer_.resize(num_blocks_ * Paillier::cipher_bytes, 0);
         local_plain_buffer_.resize(num_blocks_ * Paillier::plain_bytes, 0);
-        local_update_buffer_ = ModelUpdate(total_features);
-        local_update_scratch_ = ModelUpdate(total_features);
+        local_update_buffer_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
+        local_update_scratch_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
     }
 
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {

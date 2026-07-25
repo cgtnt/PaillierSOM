@@ -11,7 +11,7 @@ inline bool is_zero(float num) {
 }
 
 EncryptedUpdateAccumulator::EncryptedUpdateAccumulator(size_t blocks) {
-    enc_blocks_.resize(blocks, 0);
+    enc_blocks_.resize(blocks * Paillier::cipher_bytes, 0);
 }
 
 std::span<uint8_t, Paillier::cipher_bytes> EncryptedUpdateAccumulator::get_block(size_t block_id) {
@@ -33,9 +33,9 @@ void EncryptedUpdateAccumulator::add_block(
     std::memcpy(current.data(), result.data(), current.size());
 }
 
-ModelUpdate::ModelUpdate(size_t total_features) {
-    sums.resize(total_features, 0);
-    counts.resize(total_features, 0);
+ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim) {
+    sums.resize(num_centroids * vec_dim, 0);
+    counts.resize(num_centroids, 0);
 }
 
 void EncryptedUpdateAccumulator::clear() {
