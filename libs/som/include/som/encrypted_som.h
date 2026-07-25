@@ -154,6 +154,7 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
     float offset; 
     float scale; 
     FeatureInfo feature_info;
+    size_t num_hosts;
 };
 
 
