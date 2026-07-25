@@ -168,7 +168,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block = (Paillier::plain_bytes - 1) * 8;
+    const size_t bits_per_block_ = (Paillier::plain_bytes - 1) * 8;
     
 public:
     PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
@@ -185,7 +185,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block = (Paillier::plain_bytes - 1) * 8;
+    const size_t bits_per_block_ = (Paillier::plain_bytes - 1) * 8;
     
 public:
     PaillierBitUnpacker(std::span<const uint8_t> in) : in_(in) {};
@@ -417,8 +417,8 @@ private:
     std::ifstream file_;
     std::vector<float> buffer_;
 
-    size_t current_vec_idx_;
-    size_t current_vec_count_;
+    size_t current_vec_idx_ = 0;
+    size_t current_vec_count_ = 0;
     
     bool load_next_chunk();
 
@@ -486,6 +486,7 @@ public:
 
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
         // TODO: check that trainign isnt alredy in progress if this will be async
+        data_provider_->reset();
         model_weights_.assign(model_weights.begin(), model_weights.end());
 
         GridView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);

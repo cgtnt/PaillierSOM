@@ -105,12 +105,15 @@ bool BinFileDatasetProvider::load_next_chunk() {
     
     size_t extracted_bytes = file_.gcount();
 
+    if (extracted_bytes == 0)
+        return false;
+
     if (extracted_bytes % sizeof(float) != 0)
         throw std::runtime_error("File \"" + filepath_ + "\" contains an invalid number of bytes (not divisble by size of \"float\")");
 
     size_t extracted_floats =  extracted_bytes / sizeof(float);
     
-    if (extracted_bytes % vec_dim_ != 0)
+    if (extracted_floats % vec_dim_ != 0)
         throw std::runtime_error("File \"" + filepath_ + "\" contains an invalid number of floats (not divisble by dimension of data vectors)");
 
     size_t extracted_vectors = extracted_floats / vec_dim_;
@@ -133,7 +136,9 @@ std::optional<std::span<const float>> BinFileDatasetProvider::next_vec() {
 void BinFileDatasetProvider::reset() {
     file_.clear();
     file_.seekg(0, std::ios::beg);
-    load_next_chunk();
+
+    if (!load_next_chunk())
+        throw std::runtime_error("Cannot reset. Failed to load data chunk from \"" + filepath_ + "\"");
 }
 
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos) {
