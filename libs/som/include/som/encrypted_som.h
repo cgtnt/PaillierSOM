@@ -54,6 +54,7 @@ struct ModelUpdate {
     std::vector<float> sums;
     std::vector<float> counts;
 
+    ModelUpdate() = default;
     ModelUpdate(size_t total_features);
 };
 
@@ -486,7 +487,7 @@ public:
         GridView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
 
         // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
-        ModelTrainingStrategy::train_update(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
+        ModelTrainingStrategy::template train_update<DataProvider, EuclideanSquaredDistance>(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
         UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
 
         for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
