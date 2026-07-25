@@ -162,7 +162,6 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
 class PaillierBitPacker {
 private:
     std::span<uint8_t> out_;
-    size_t used_bits_in_block_ = 0; 
     
     size_t current_block_idx_ = 0;
     size_t current_byte_idx_ = 0;
@@ -180,7 +179,6 @@ public:
 class PaillierBitUnpacker {
 private:
     std::span<const uint8_t> in_;
-    size_t used_bits_in_block_ = 0; 
     
     size_t current_block_idx_ = 0;
     size_t current_byte_idx_ = 0;

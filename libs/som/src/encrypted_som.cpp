@@ -206,14 +206,14 @@ void PaillierBitPacker::pack_next(uint64_t value, size_t num_bits) {
     // zero the part of value not meant to be packed 
     value &= (num_bits == 64) ? ~static_cast<uint64_t>(0) : ((static_cast<uint64_t>(1) << num_bits) - 1);
 
-    if (used_bits_in_block_ + num_bits > bits_per_block_) {
+    if (current_block_bits_used_ + num_bits > bits_per_block_) {
         // first byte of next paillier block
         current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
         current_bit_offset_ = 0;
         current_block_bits_used_ = 0;
     }
     
-    used_bits_in_block_ += num_bits;
+    current_block_bits_used_ += num_bits;
 
     while (num_bits > 0) {
         size_t space_in_byte = 8 - current_bit_offset_;
@@ -240,14 +240,14 @@ void PaillierBitPacker::pack_next(uint64_t value, size_t num_bits) {
 uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
     uint64_t value = 0;
 
-    if (used_bits_in_block_ + num_bits > bits_per_block_) {
+    if (current_block_bits_used_ + num_bits > bits_per_block_) {
         // first byte of next paillier block
         current_byte_idx_ = ++current_block_idx_ * Paillier::plain_bytes;
         current_bit_offset_ = 0;
         current_block_bits_used_ = 0;
     }
     
-    used_bits_in_block_ += num_bits;
+    current_block_bits_used_ += num_bits;
 
     while (num_bits > 0) {
         size_t space_in_byte = 8 - current_bit_offset_;
