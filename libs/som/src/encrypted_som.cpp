@@ -227,20 +227,19 @@ void PaillierBitPacker::pack_next(uint64_t value, size_t num_bits) {
         size_t space_in_byte = 8 - current_bit_offset_;
         size_t bits_to_write = std::min(space_in_byte, num_bits);
 
-        // read bits_to_write many MSbits from value 
-        size_t shift_read = num_bits - bits_to_write;
-        uint64_t value_to_write = (value >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_write) - 1);
+        // read bits_to_write many LSbits from value 
+        uint64_t value_to_write = value & ((static_cast<uint64_t>(1) << bits_to_write) - 1);
 
-        // write the bits to highest unoccupied position in current byte
-        size_t shift_write = 8 - current_bit_offset_ - bits_to_write;
-        out_[current_byte_idx_] |= (value_to_write << shift_write);
+        // write the bits to lowest unoccupied position in current byte
+        out_[current_byte_idx_] |= (value_to_write << current_bit_offset_);
 
         current_bit_offset_ += bits_to_write; 
         if (current_bit_offset_ == 8) {
             current_bit_offset_ = 0;
             ++current_byte_idx_;
         }
-
+        
+        value >>= bits_to_write;
         num_bits -= bits_to_write;
     }
 }
@@ -257,17 +256,18 @@ uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
     
     current_block_bits_used_ += num_bits;
 
-    while (num_bits > 0) {
+    size_t bits_unpacked = 0;
+    size_t bits_remaining = num_bits;
+
+    while (bits_remaining > 0) {
         size_t space_in_byte = 8 - current_bit_offset_;
-        size_t bits_to_read = std::min(space_in_byte, num_bits);
+        size_t bits_to_read = std::min(space_in_byte, bits_remaining);
 
-        // read bits_to_read many MSbits from current byte 
-        size_t shift_read = 8 - current_bit_offset_ - bits_to_read;
-        uint64_t chunk = (in_[current_byte_idx_] >> shift_read) & ((static_cast<uint64_t>(1) << bits_to_read) - 1);
+        // read bits_to_read many LSbits from current byte 
+        uint64_t chunk = (in_[current_byte_idx_] >> current_bit_offset_) & ((static_cast<uint64_t>(1) << bits_to_read) - 1);
 
-        // write the bits at highest unoccupied position inside output value
-        size_t shift_write = num_bits - bits_to_read;
-        value |= (chunk << shift_write);
+        // write the bits at lowest unoccupied position inside output value
+        value |= (chunk << bits_unpacked);
 
         current_bit_offset_ += bits_to_read; 
         if (current_bit_offset_ == 8) {
@@ -275,7 +275,8 @@ uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
             ++current_byte_idx_;
         }
 
-        num_bits -= bits_to_read;
+        bits_unpacked += bits_to_read;       
+        bits_remaining -= bits_to_read;
     }
 
     return value;
