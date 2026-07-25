@@ -526,12 +526,12 @@ public:
 
 class DataHostLocalEmulator : public DataHost {
 private:
-    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
+    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
     std::string data_filepath_;
 
 public:
     DataHostLocalEmulator(
-        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
+        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
         std::string_view data_filepath
     ) 
     : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
