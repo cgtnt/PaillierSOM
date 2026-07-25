@@ -12,6 +12,7 @@ inline bool is_zero(float num) {
 
 EncryptedUpdateAccumulator::EncryptedUpdateAccumulator(size_t blocks) {
     enc_blocks_.resize(blocks * Paillier::cipher_bytes, 0);
+    blocks_initialized_.resize(blocks, false);
 }
 
 std::span<uint8_t, Paillier::cipher_bytes> EncryptedUpdateAccumulator::get_block(size_t block_id) {
@@ -29,8 +30,14 @@ void EncryptedUpdateAccumulator::add_block(
     const Paillier::HomomorphicEvaluator& evaluator
 ) {
     auto current = get_block(block_id);
-    auto result = evaluator.add(current, block);
-    std::memcpy(current.data(), result.data(), current.size());
+
+    if (blocks_initialized_[block_id]) {
+        auto result = evaluator.add(current, block);
+        std::memcpy(current.data(), result.data(), current.size());
+    } else {
+        std::memcpy(current.data(), block.data(), current.size());
+        blocks_initialized_[block_id] = true;
+    }
 }
 
 ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim) {
@@ -39,7 +46,7 @@ ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim) {
 }
 
 void EncryptedUpdateAccumulator::clear() {
-    std::ranges::fill(enc_blocks_, 0);
+    std::fill(blocks_initialized_.begin(), blocks_initialized_.end(), false);
 }
 
 void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update) {

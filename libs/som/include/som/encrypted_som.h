@@ -284,6 +284,7 @@ struct InOrderUpdatePackingStrategy {
 class EncryptedUpdateAccumulator { // TODO: make thread safe if the main coordinator loop will be async
 private:
     std::vector<uint8_t> enc_blocks_; 
+    std::vector<bool> blocks_initialized_;
 
     std::span<uint8_t, Paillier::cipher_bytes> get_block(size_t block_id);
 
