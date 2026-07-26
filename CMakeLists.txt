@@ -13,3 +13,9 @@ add_subdirectory(libs/paillier)
 add_subdirectory(libs/som)
 
 add_subdirectory(pailliersom)
+
+option(BUILD_TEST "Build tests" OFF)
+if (BUILD_TEST)
+    enable_testing()
+    add_subdirectory(test)
+endif()
