@@ -19,3 +19,30 @@ if (BUILD_TEST)
     enable_testing()
     add_subdirectory(test)
 endif()
+
+option(BUILD_DOCS "Builds Doxygen docs" ON)
+if (BUILD_DOCS)
+    find_package(Doxygen COMPONENTS dot)
+
+    if (DOXYGEN_FOUND)
+        set(DOXYGEN_OUTPUT_DIRECTORY docs)
+        set(DOXYGEN_GENERATE_HTML YES)
+        set(DOXYGEN_GENERATE_LATEX NO)
+
+        set( DOXYGEN_EXTRACT_STATIC YES )
+
+        set(DOXYGEN_HAVE_DOT YES)
+        set( DOXYGEN_CLASS_DIAGRAMS YES )
+        set( DOXYGEN_CLASS_GRAPH YES )
+
+        set( DOXYGEN_UML_LOOK YES )
+
+        doxygen_add_docs(docs 
+            src
+            libs/paillier
+            libs/som
+        )
+    else()
+        message("Doxygen not found. Documentation has not been generated.")
+    endif()
+endif()
