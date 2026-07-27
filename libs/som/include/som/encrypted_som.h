@@ -154,7 +154,9 @@ struct FeatureInfo {
     size_t bits_precision;
 };
 
-struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, which is parsed from a config file
+// TODO: validate bits_precision: must hold that: bits_precision + padding_bits <= 64
+
+struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, which is parsed from a config file 
     float offset; 
     float scale; 
     FeatureInfo feature_info;

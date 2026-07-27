@@ -182,41 +182,41 @@ TEST(InOrderUpdatePackingStrategyTests, RoundTrip) {
     update.sums = std::vector<float>{ 1.51250, 5.1459, 32.56326, 2.3534, 3.5291, 7.4256 };
     update.counts = std::vector<float>{ 2, 3 };
 
-    struct MockQuantizationStrategy {
-        uint64_t  quantize(float value, const QuantizationInfo& quant_info) {
-            float scaled = std::round(value / quant_info.scale + quant_info.offset);
-
-            float max_value = static_cast<float>((static_cast<uint64_t>(1) << quant_info.feature_info.bits_precision) - 1);
-            
-            if (scaled < 0)
-                scaled = 0;
-
-            if (scaled > max_value)
-                scaled = max_value;
-
-            return static_cast<uint64_t>(scaled);
-        }
-
-        float dequantize(uint64_t value, const QuantizationInfo& quant_info) {
-            return quant_info.scale * (static_cast<float>(value) - quant_info.num_hosts * quant_info.offset);
-        }
-    };
-    
     std::vector<QuantizationInfo> feature_quant_infos;
 
     feature_quant_infos.push_back(
-        QuantizationInfo{ 5, 5, FeatureInfo{1, 0.00001, 15}, 1 }
+        QuantizationInfo{ 
+            .offset = 5 / 0.0001,
+            .scale = 0.0001,
+            .feature_info = FeatureInfo{1, 1, 17},
+            .num_hosts = 1 
+        }
     );
 
     feature_quant_infos.push_back(
-        QuantizationInfo{ 5, 5, FeatureInfo{1, 0.00001, 17}, 1 }
+        QuantizationInfo{ 
+            .offset = 5 / 0.0001,
+            .scale = 0.0001,
+            .feature_info = FeatureInfo{1, 1, 17},
+            .num_hosts = 1 
+        }
     );
 
     feature_quant_infos.push_back(
-        QuantizationInfo{ 5, 5, FeatureInfo{1, 0.00001, 22}, 1 }
+        QuantizationInfo{ 
+            .offset = 5 / 0.00001,
+            .scale = 0.00001,
+            .feature_info = FeatureInfo{1, 1, 22},
+            .num_hosts = 1 
+        }
     );
 
-    QuantizationInfo counts_quant_info{ 5, 5, FeatureInfo{1, 0.00001, 20}, 5 };
+    QuantizationInfo counts_quant_info{ 
+        .offset = 5 / 0.0001,
+        .scale = 0.0001,
+        .feature_info = FeatureInfo{1, 1, 20},
+        .num_hosts = 1 
+    };
 
     size_t padding_bits = 20;
     size_t num_centroids = update.counts.size();

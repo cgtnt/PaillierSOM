@@ -166,6 +166,7 @@ uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInf
 
     float max_value = static_cast<float>((static_cast<uint64_t>(1) << quant_info.feature_info.bits_precision) - 1);
     
+    // FIXME: validate this based on min,max values provided in FeatureInfo at the beginning when parsed !! here the clamping causes issues lateer when dequantizign
     if (scaled < 0)
         scaled = 0;
 
