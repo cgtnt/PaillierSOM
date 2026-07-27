@@ -3,13 +3,14 @@
 #include <cstring>
 #include <exception>
 #include <random>
-
 #include <iostream>
+
 constexpr float ZERO_EPSILON_THRESHOLD = 1e-7f;
 
 inline bool is_zero(float num) {
     return std::fabs(num) < ZERO_EPSILON_THRESHOLD;
 }
+
 
 EncryptedUpdateAccumulator::EncryptedUpdateAccumulator(size_t blocks) {
     enc_blocks_.resize(blocks * Paillier::cipher_bytes, 0);
@@ -41,14 +42,16 @@ void EncryptedUpdateAccumulator::add_block(
     }
 }
 
+void EncryptedUpdateAccumulator::clear() {
+    std::fill(blocks_initialized_.begin(), blocks_initialized_.end(), false);
+}
+
+
 ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim) {
     sums.resize(num_centroids * vec_dim, 0);
     counts.resize(num_centroids, 0);
 }
 
-void EncryptedUpdateAccumulator::clear() {
-    std::fill(blocks_initialized_.begin(), blocks_initialized_.end(), false);
-}
 
 void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update) {
     size_t vec_dim = model.get_vec_dim();
@@ -73,6 +76,7 @@ void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update
         }
     }
 }
+
 
 float EuclideanSquaredDistance::calculate(std::span<const float> a, std::span<const float> b) noexcept {
     float dist = 0;
@@ -141,6 +145,7 @@ void BinFileDatasetProvider::reset() {
         throw std::runtime_error("Cannot reset. Failed to load data chunk from \"" + filepath_ + "\"");
 }
 
+
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos) {
     std::random_device rd;
     std::mt19937 engine(rd());
@@ -173,6 +178,7 @@ uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInf
 float AffineQuantizationStrategy::dequantize(uint64_t value, const QuantizationInfo& quant_info) {
     return quant_info.scale * (static_cast<float>(value) - quant_info.num_hosts * quant_info.offset);
 }
+
 
 size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
     std::span<const QuantizationInfo> feature_quant_infos,
@@ -288,6 +294,8 @@ uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
 }
 
 
+// MOCKING
+//
 void DataHostLocalEmulator::initialize_job(
     size_t x_dim, size_t y_dim, size_t vec_dim,
     size_t num_aggregations, 

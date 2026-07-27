@@ -46,9 +46,11 @@ public:
     }
 };
 
+
 struct EuclideanSquaredDistance {
     static float calculate(std::span<const float> a, std::span<const float> b) noexcept;
 };
+
 
 struct ModelUpdate {
     std::vector<float> sums;
@@ -57,6 +59,7 @@ struct ModelUpdate {
     ModelUpdate() = default;
     ModelUpdate(size_t num_centroids, size_t vec_dim);
 };
+
 
 class ModelTrainer {
 public:
@@ -193,10 +196,12 @@ public:
     uint64_t unpack_next(size_t num_bits);
 };
 
+
 struct AffineQuantizationStrategy {
     static uint64_t quantize(float value, const QuantizationInfo& quant_info);
     static float dequantize(uint64_t value, const QuantizationInfo& quant_info);
 };
+
 
 struct InOrderUpdatePackingStrategy {
     static size_t calculate_num_blocks(
@@ -278,6 +283,7 @@ struct InOrderUpdatePackingStrategy {
 };
 
 
+
 // COORDINATOR EXECUTABLE
 //
 
@@ -300,6 +306,7 @@ public:
     void clear();
 };
 
+
 class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
@@ -319,7 +326,9 @@ public: //FIXME: this API will need to change, right now all this is synchronous
     virtual ~DataHost() = default;
 };
 
+
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
+
 
 // this class to be instantiated after parsing config from CLI
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
@@ -405,9 +414,11 @@ public:
 };
 
 
+
 // DATA HOST EXECUTABLE
 //
 constexpr size_t DEFAULT_BIN_READER_BUFFER_SIZE = 64 * 1024 * 1024; // desired size of buffer in num of bytes 
+
 
 class BinFileDatasetProvider { 
 private:
@@ -429,6 +440,7 @@ public:
 
     void reset();
 };
+
 
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
 // api of this will also need to change - stream enc blocks instead of storing whole
@@ -530,6 +542,10 @@ public:
     }
 };
 
+
+
+// MOCKING
+//
 class DataHostLocalEmulator : public DataHost {
 private:
     std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
