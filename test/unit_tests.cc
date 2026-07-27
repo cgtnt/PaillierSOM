@@ -127,6 +127,19 @@ TEST(AffineQuantizationStrategy, Dequantization) {
 
     float deq_4 = AffineQuantizationStrategy::dequantize(val_4, q_info_4);
     EXPECT_EQ(deq_4, -34);
+
+    // dequantization of value which was added to another quantized val
+    
+    uint64_t val_5 = 2 * 7131;
+    QuantizationInfo q_info_5{ 
+        .offset = 5 / 0.0001,
+        .scale = 0.0001,
+        .feature_info = f_info_shared,
+        .num_hosts = 2 
+    };
+
+    float deq_5 = AffineQuantizationStrategy::dequantize(val_5, q_info_5);
+    EXPECT_FLOAT_EQ(deq_5, 2 * -4.2869);
 }
 
 
