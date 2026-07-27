@@ -347,7 +347,6 @@ public:
 
     std::vector<float> train(
         size_t x_dim, size_t y_dim, size_t vec_dim,
-        size_t num_aggregations,
         const std::vector<float>& nbhd_radii,
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_info,
@@ -361,6 +360,8 @@ public:
             std::back_inserter(feature_infos),
             [](const QuantizationInfo& q_info) { return q_info.feature_info; }
         );
+
+        size_t num_aggregations = data_hosts_.size();
 
         std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
         model_init_strategy(model_data, feature_infos);

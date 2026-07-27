@@ -1,30 +1,73 @@
-#include "paillier/paillier.h"
+#include "som/encrypted_som.h"
 
 #include <iostream>
-#include <iomanip>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <memory>
+#include <algorithm>
+
+void temp_export_csv(const std::string& filepath, GridView<float> model) {
+    std::ofstream output(filepath);
+    for (size_t x = 0; x < model.get_x_dim(); ++x) {
+        for (size_t y = 0; y < model.get_y_dim(); ++y) {
+            auto vec = model.get_vec(x, y);
+            for (size_t i = 0; i < vec.size(); ++i)
+                output << vec[i] << ((i + 1) % vec.size() == 0 ? "\n" : ",");
+        }
+    }
+}
 
 int main() {
-    auto keypair = PaillierAPI<4096>::KeyGenerator::generate_keypair();
+    auto keypair = Paillier::generate_keypair();
 
-    std::cout << "Priv key - lcm:" << std::endl;
-    for (auto&& byte : keypair.priv_key.lcm) 
-        std::cout << std::hex << std::setw(2) <<std::setfill('0') << static_cast<int>(byte) << ' ';
-    std::cout << std::dec << std::endl;
+    size_t x_dim = 10;
+    size_t y_dim = 10;
+    size_t vec_dim = 3;
 
-    std::cout << "Priv key - mul_inv:" << std::endl;
-    for (auto&& byte : keypair.priv_key.mul_inv) 
-        std::cout << std::hex << std::setw(2) <<std::setfill('0') << static_cast<int>(byte) << ' ';
-    std::cout << std::dec << std::endl;
+    size_t num_hosts = 2;
 
-    std::cout << "Pub key - generator:" << std::endl;
-    for (auto&& byte : keypair.pub_key.generator) 
-        std::cout << std::hex << std::setw(2) <<std::setfill('0') << static_cast<int>(byte) << ' ';
-    std::cout << std::dec << std::endl;
+    std::string data_path = "rgb_dataset.bin";
+    std::string out_path = "model.csv";
 
-    std::cout << "Pub key - modulus:" << std::endl;
-    for (auto&& byte : keypair.pub_key.modulus) 
-        std::cout << std::hex << std::setw(2) <<std::setfill('0') << static_cast<int>(byte) << ' ';
-    std::cout << std::dec << std::endl;
+    std::vector<QuantizationInfo> feature_quant_infos;
+    for (size_t i = 0; i < vec_dim; ++i)
+        feature_quant_infos.push_back({
+            .offset = 0,
+            .scale = 0.0001,
+            .feature_info = { .min_value = 0, .max_value = 1, .bits_precision = 20 },
+            .num_hosts = num_hosts
+        });
+
+    QuantizationInfo counts_quant_info {
+        .offset = 0,
+        .scale = 1,
+        .feature_info = { .min_value = 0, .max_value = 500000, .bits_precision = 32 },
+        .num_hosts = num_hosts
+    };
+
+    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    for (size_t i = 0; i < num_hosts; ++i)
+        data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+            std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+            data_path
+        ));
+
+    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+        std::move(data_hosts),
+        keypair.pub_key
+    );
+
+    std::vector<float> nbhd_radii = { 5 };
+
+    std::vector<float> model_result = coordinator.train(
+        x_dim, y_dim, vec_dim,
+        nbhd_radii,
+        feature_quant_infos,
+        counts_quant_info
+    );
+
+    temp_export_csv(out_path, GridView<float>(x_dim, y_dim, vec_dim, model_result));
 
     return 0;
 }
