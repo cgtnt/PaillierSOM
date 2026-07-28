@@ -1,5 +1,7 @@
 #include "paillier/paillier.h"
 
+#include <iostream>
+#include <iomanip>
 #include <vector>
 #include <span>
 #include <cmath>
@@ -23,7 +25,7 @@ private:
     std::span<T> data_;
 
     inline size_t get_idx_(size_t x, size_t y) const {
-        return x * y_dim_ * vec_dim_ + y * vec_dim_;
+        return (x * y_dim_ + y) * vec_dim_;
     }
 
 public:
@@ -128,8 +130,8 @@ public:
 
                 for (size_t dest_x = 0; dest_x < x_dim; ++dest_x) {
                     for (size_t dest_y = 0; dest_y < y_dim; ++dest_y) {
-                        auto dist_x = static_cast<float>(src_x) - dest_x;
-                        auto dist_y = static_cast<float>(src_y) - dest_y;
+                        float dist_x = static_cast<float>(src_x) - dest_x;
+                        float dist_y = static_cast<float>(src_y) - dest_y;
                         float grid_dist_sq = (dist_x * dist_x) + (dist_y * dist_y);
 
                         float theta = std::exp(grid_dist_sq * inv_sq_sigma);
@@ -163,6 +165,7 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
     size_t num_hosts;
 };
 
+constexpr size_t PAILLIER_PACKING_BITS_PER_BLOCK = (Paillier::plain_bytes - 1) * 8;
 
 class PaillierBitPacker {
 private:
@@ -173,7 +176,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = (Paillier::plain_bytes - 1) * 8;
+    const size_t bits_per_block_ = PAILLIER_PACKING_BITS_PER_BLOCK;
     
 public:
     PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
@@ -190,7 +193,7 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = (Paillier::plain_bytes - 1) * 8;
+    const size_t bits_per_block_ = PAILLIER_PACKING_BITS_PER_BLOCK;
     
 public:
     PaillierBitUnpacker(std::span<const uint8_t> in) : in_(in) {};
