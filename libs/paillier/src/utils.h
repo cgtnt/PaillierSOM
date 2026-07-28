@@ -125,8 +125,7 @@ void RNGUtils::generate_in_field(std::span<const mp_limb_t, len> bound, std::spa
  
     GMPSecureWrapper::mod(buffer, bound);
     
-    for (size_t i = 0; i < out.size(); ++i)
-        out[i] = buffer[i];
+    std::memcpy(out.data(), buffer.data(), out.size() * sizeof(mp_limb_t));
 }
 
 template <size_t limb_length>
