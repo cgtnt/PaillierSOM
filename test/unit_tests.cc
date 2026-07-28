@@ -73,6 +73,7 @@ TEST (PaillierCryptosystemTests, AdditionToPlain) {
     EXPECT_EQ(dec_res, expected_res);
 }
 
+
 TEST(PaillierBitPackingTests, RoundTripCrossBlock) {
     std::vector<uint64_t> values_to_pack(500, 0x0000000000014077);
     size_t bits_to_pack = 17;
@@ -373,23 +374,118 @@ TEST(EncryptedUpdateAccumulatorTests, Trivial) {
     EXPECT_EQ(res_block_2[1], 1);
 }
 
+TEST (FederatedTrainingMockNetwork, OneCentroidSOMOneHost) {
+    auto keypair = Paillier::generate_keypair();
 
-// class EncryptedUpdateAccumulator { // TODO: make thread safe if the main coordinator loop will be async
-// private:
-//     std::vector<uint8_t> enc_blocks_; 
-//     std::vector<bool> blocks_initialized_;
-//
-//     std::span<uint8_t, Paillier::cipher_bytes> get_block(size_t block_id);
-//
-// public:
-//     EncryptedUpdateAccumulator(size_t blocks);
-//
-//     std::span<const uint8_t> get_accumulator() const;
-//
-//     inline size_t size() { return blocks_initialized_.size(); }
-//
-//     void add_block(size_t block_id, std::span<const uint8_t, Paillier::cipher_bytes> block, const Paillier::HomomorphicEvaluator& evaluator);
-//
-//     void clear();
-// };
-//
+    size_t som_dim = 1;
+    size_t vec_dim = 3;
+
+    size_t num_hosts = 1;
+
+    std::string data_path = "data/rgb_10k.bin";
+
+    std::vector<QuantizationInfo> feature_quant_infos;
+    for (size_t i = 0; i < vec_dim; ++i)
+        feature_quant_infos.push_back({
+            .offset = 0,
+            .scale = 0.0001,
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 35 },
+            .num_hosts = num_hosts
+        });
+
+    QuantizationInfo counts_quant_info {
+        .offset = 0,
+        .scale = 1,
+        .feature_info = { .min_value = 0, .max_value = 10000, .bits_precision = 32 },
+        .num_hosts = num_hosts
+    };
+
+    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    for (size_t i = 0; i < num_hosts; ++i)
+        data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+            std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+            data_path
+        ));
+
+    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+        std::move(data_hosts),
+        keypair.pub_key
+    );
+
+    std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
+
+    std::vector<float> model_result = coordinator.train(
+        som_dim, som_dim, vec_dim,
+        nbhd_radii,
+        feature_quant_infos,
+        counts_quant_info
+    );
+
+    // mean of dataset
+    EXPECT_NEAR(model_result[0], 128.118, 2);
+    EXPECT_NEAR(model_result[1], 127.4605, 2);
+    EXPECT_NEAR(model_result[2], 126.2885, 2);
+}
+
+TEST (FederatedTrainingMockNetwork, OneCentroidSOMThreeHosts) {
+    auto keypair = Paillier::generate_keypair();
+
+    size_t som_dim = 1;
+    size_t vec_dim = 3;
+
+    size_t num_hosts = 3;
+
+    std::string data_path_1 = "data/rgb_5k_1.bin";
+    std::string data_path_2 = "data/rgb_5k_2.bin";
+    std::string data_path_3 = "data/rgb_5k_3.bin";
+
+    std::vector<QuantizationInfo> feature_quant_infos;
+    for (size_t i = 0; i < vec_dim; ++i)
+        feature_quant_infos.push_back({
+            .offset = 0,
+            .scale = 0.0001,
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 40 },
+            .num_hosts = num_hosts
+        });
+
+    QuantizationInfo counts_quant_info {
+        .offset = 0,
+        .scale = 1,
+        .feature_info = { .min_value = 0, .max_value = 15000, .bits_precision = 32 },
+        .num_hosts = num_hosts
+    };
+
+    std::vector<std::unique_ptr<DataHost>> data_hosts;
+
+    data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+        std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+        data_path_1
+    ));
+    data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+        std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+        data_path_2
+    ));
+    data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+        std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+        data_path_3
+    ));
+
+    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+        std::move(data_hosts),
+        keypair.pub_key
+    );
+
+    std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
+
+    std::vector<float> model_result = coordinator.train(
+        som_dim, som_dim, vec_dim,
+        nbhd_radii,
+        feature_quant_infos,
+        counts_quant_info
+    );
+
+    // mean of dataset
+    EXPECT_NEAR(model_result[0], 127, 2);
+    EXPECT_NEAR(model_result[1], 127, 2);
+    EXPECT_NEAR(model_result[2], 128, 2);
+}

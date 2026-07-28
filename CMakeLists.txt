@@ -18,6 +18,7 @@ option(BUILD_TEST "Build tests" OFF)
 if (BUILD_TEST)
     enable_testing()
     add_subdirectory(test)
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/test/data" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/test")
 endif()
 
 option(BUILD_DOCS "Builds Doxygen docs" ON)
