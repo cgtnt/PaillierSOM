@@ -3,7 +3,6 @@
 #include "paillier/paillier.h"
 #include "som/encrypted_som.h"
 
-
 TEST (PaillierCryptosystemTests, EncRoundTrip) {
     auto keypair = Paillier::generate_keypair();
 
@@ -488,4 +487,57 @@ TEST (FederatedTrainingMockNetwork, OneCentroidSOMThreeHosts) {
     EXPECT_NEAR(model_result[0], 127, 2);
     EXPECT_NEAR(model_result[1], 127, 2);
     EXPECT_NEAR(model_result[2], 128, 2);
+}
+
+TEST (FederatedTrainingMockNetwork, OneCentroidSOMIntegerOneHost) {
+    auto keypair = Paillier::generate_keypair();
+
+    size_t som_dim = 1;
+    size_t vec_dim = 3;
+
+    size_t num_hosts = 1;
+
+    std::string data_path = "data/rgb_10k.bin";
+
+    std::vector<QuantizationInfo> feature_quant_infos;
+    for (size_t i = 0; i < vec_dim; ++i)
+        feature_quant_infos.push_back({
+            .offset = 0,
+            .scale = 1,
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 32 },
+            .num_hosts = num_hosts
+        });
+
+    QuantizationInfo counts_quant_info {
+        .offset = 0,
+        .scale = 1,
+        .feature_info = { .min_value = 0, .max_value = 10000, .bits_precision = 32 },
+        .num_hosts = num_hosts
+    };
+
+    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    for (size_t i = 0; i < num_hosts; ++i)
+        data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+            std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+            data_path
+        ));
+
+    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+        std::move(data_hosts),
+        keypair.pub_key
+    );
+
+    std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
+
+    std::vector<float> model_result = coordinator.train(
+        som_dim, som_dim, vec_dim,
+        nbhd_radii,
+        feature_quant_infos,
+        counts_quant_info
+    );
+
+    // mean of dataset
+    EXPECT_FLOAT_EQ(model_result[0], 128.118);
+    EXPECT_FLOAT_EQ(model_result[1], 127.4605);
+    EXPECT_FLOAT_EQ(model_result[2], 126.2885);
 }
