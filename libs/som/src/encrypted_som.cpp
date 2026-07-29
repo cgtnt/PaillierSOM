@@ -168,7 +168,6 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
 
     for (size_t i = 0; i < model.size(); ++i)
         model[i] = feature_distributions[i % features_count](engine);
-
 }
 
 
@@ -196,10 +195,9 @@ size_t InOrderUpdatePackingStrategy::calculate_num_blocks(
     std::span<const QuantizationInfo> feature_quant_infos,
     const QuantizationInfo& count_quant_info,
     size_t padding_bits,
+    size_t bits_per_block,
     size_t num_centroids
 ) {
-    constexpr size_t bits_per_block = PAILLIER_PACKING_BITS_PER_BLOCK;
-
     size_t blocks_count = 0;
     size_t used_bits_in_block = 0;
 

@@ -79,7 +79,7 @@ TEST(PaillierBitPackingTests, RoundTripCrossBlock) {
 
     std::vector<uint8_t> packed(Paillier::plain_bytes * 5, 0);
 
-    PaillierBitPacker packer(packed);
+    PaillierBitPacker packer(packed, PAILLIER_PACKING_BITS_PER_BLOCK);
 
     for (auto&& val : values_to_pack)
         packer.pack_next(val, bits_to_pack);
@@ -87,7 +87,7 @@ TEST(PaillierBitPackingTests, RoundTripCrossBlock) {
     std::vector<uint64_t> values_unpacked;
     values_unpacked.reserve(values_to_pack.size());
 
-    PaillierBitUnpacker unpacker(packed);
+    PaillierBitUnpacker unpacker(packed, PAILLIER_PACKING_BITS_PER_BLOCK);
 
     for (size_t i = 0; i < values_to_pack.size(); ++i)
         values_unpacked.push_back(unpacker.unpack_next(bits_to_pack));
@@ -240,6 +240,7 @@ TEST(InOrderUpdatePackingStrategyTests, CalculatesNumBlocksCorrectly) {
         feature_quant_infos, 
         counts_quant_info, 
         padding_bits,
+        PAILLIER_PACKING_BITS_PER_BLOCK,
         num_centroids
     );
 
@@ -294,6 +295,7 @@ TEST(InOrderUpdatePackingStrategyTests, RoundTrip) {
         feature_quant_infos, 
         counts_quant_info, 
         padding_bits,
+        PAILLIER_PACKING_BITS_PER_BLOCK,
         num_centroids
     );
 

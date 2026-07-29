@@ -1,7 +1,5 @@
 #include "paillier/paillier.h"
 
-#include <iostream>
-#include <iomanip>
 #include <vector>
 #include <span>
 #include <cmath>
@@ -70,8 +68,17 @@ class ModelTrainer {
 public:
     static void update_model(MatrixView<float> model, const ModelUpdate& update);
 
-    template<typename DataProvider, typename DistanceMetric>
-    static void train_update(MatrixView<const float> model, MatrixView<const float> neuron_dists, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& update_scratch, ModelUpdate& out) {
+    template<typename DataProvider, typename DataDistanceMetric>
+    static void train_update(
+        MatrixView<const float> model,
+        MatrixView<const float> neuron_dists,
+        DataProvider& training_data_provider,
+        float nbhd_radius,
+        ModelUpdate& update_scratch,
+        ModelUpdate& out,
+        std::function<float (float, float)> nbhd_func = 
+            [](float dist, float inv_sq_sigma) { return std::exp(dist * inv_sq_sigma); }
+    ) {
         auto x_dim = model.get_x_dim();
         auto y_dim = model.get_y_dim();
         auto vec_dim = model.get_vec_dim();
@@ -98,7 +105,7 @@ public:
                 for (size_t y = 0; y < y_dim; ++y) {
                     auto centroid = model.get_vec(x, y);
 
-                    auto dist = DistanceMetric::calculate(centroid, *data_point);
+                    auto dist = DataDistanceMetric::calculate(centroid, *data_point);
                     if (dist < min_dist) {
                         min_dist = dist;
                         bmu_x_idx = x, bmu_y_idx = y;
@@ -121,8 +128,6 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        // use neuron dists 
-
         std::vector<float> thetas(neuron_dists.data().size(), 0);
         MatrixView<float> thetas_matrix(neuron_dists.get_x_dim(), neuron_dists.get_y_dim(), neuron_dists.get_vec_dim(), thetas);
     
@@ -136,7 +141,7 @@ public:
             for (size_t col_y = 0; col_y < y_dim; ++col_y) 
             {
                 size_t neuron_idx_2 = col_x * y_dim + col_y;
-                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] = std::exp(neuron_dists.get_vec(neuron_idx_1, neuron_idx_2)[0] * inv_sq_sigma);
+                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] = nbhd_func(neuron_dists.get_vec(neuron_idx_1, neuron_idx_2)[0], inv_sq_sigma);
             }
         }
 
@@ -223,10 +228,10 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = PAILLIER_PACKING_BITS_PER_BLOCK;
+    const size_t bits_per_block_;
     
 public:
-    PaillierBitPacker(std::span<uint8_t> out) : out_(out) {};
+    PaillierBitPacker(std::span<uint8_t> out, size_t bits_per_block) : out_(out), bits_per_block_(bits_per_block) {};
 
     void pack_next(uint64_t value, size_t num_bits);
 };
@@ -240,10 +245,10 @@ private:
     size_t current_bit_offset_ = 0;
     size_t current_block_bits_used_ = 0;
 
-    const size_t bits_per_block_ = PAILLIER_PACKING_BITS_PER_BLOCK;
+    const size_t bits_per_block_;
     
 public:
-    PaillierBitUnpacker(std::span<const uint8_t> in) : in_(in) {};
+    PaillierBitUnpacker(std::span<const uint8_t> in, size_t bits_per_block) : in_(in), bits_per_block_(bits_per_block) {};
 
     uint64_t unpack_next(size_t num_bits);
 };
@@ -260,6 +265,7 @@ struct InOrderUpdatePackingStrategy {
         std::span<const QuantizationInfo> feature_quant_infos,
         const QuantizationInfo& counts_quant_info,
         size_t padding_bits,
+        size_t bits_per_block,
         size_t num_centroids = 1
     );
 
@@ -273,7 +279,7 @@ struct InOrderUpdatePackingStrategy {
     ) {
         std::ranges::fill(packed_out, 0);
 
-        PaillierBitPacker packer(packed_out);
+        PaillierBitPacker packer(packed_out, PAILLIER_PACKING_BITS_PER_BLOCK);
 
         size_t centroids_count = update.counts.size();
         size_t vec_dim = feature_quant_infos.size();
@@ -306,7 +312,7 @@ struct InOrderUpdatePackingStrategy {
         size_t padding_bits,
         ModelUpdate& update_out
     ) {
-        PaillierBitUnpacker unpacker(packed_update);
+        PaillierBitUnpacker unpacker(packed_update, PAILLIER_PACKING_BITS_PER_BLOCK);
 
         size_t centroids_count = update_out.counts.size();
         size_t vec_dim = feature_quant_infos.size();
@@ -370,7 +376,7 @@ public: //FIXME: this API will need to change, right now all this is synchronous
     ) = 0;
 
     virtual void start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
-    virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0; // maybe just fetch here and accumualte in main loop?
+    virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0;
 
     virtual void start_decryption(std::span<const uint8_t> ciphertext) = 0;
     virtual void fetch_decrypted(std::span<uint8_t> out) = 0;
@@ -415,11 +421,10 @@ public:
 
         std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
         model_init_strategy(model_data, feature_infos);
-
         MatrixView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, model_view.size());
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, PAILLIER_PACKING_BITS_PER_BLOCK, model_view.size());
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
         EncryptedUpdateAccumulator accumulator(num_blocks);
@@ -538,7 +543,7 @@ public:
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_info,
         std::unique_ptr<DataProvider>&& data_provider,
-        std::function<float (std::span<const float>, std::span<const float>)> neuron_distance_func = 
+        std::function<float (std::span<const float>, std::span<const float>)> neuron_distance_metric = 
             [](std::span<const float> vec_1, std::span<const float> vec_2) { return EuclideanSquaredDistance::calculate(vec_1, vec_2); }
     ) {
         padding_bits_ = std::ceil(std::log2(num_aggregations));
@@ -552,7 +557,7 @@ public:
 
         size_t total_neurons = x_dim_ * y_dim_;
         size_t total_features = x_dim * y_dim * vec_dim;
-        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, x_dim_ * y_dim_);
+        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, PAILLIER_PACKING_BITS_PER_BLOCK, x_dim_ * y_dim_);
 
         model_weights_.resize(total_features, 0);
         neuron_dists_.resize(total_neurons * total_neurons, 0);
@@ -579,12 +584,12 @@ public:
                 pt_1[0] = x_1, pt_1[1] = y_1;   
                 pt_2[0] = x_2, pt_2[1] = y_2;   
 
-                float dist = neuron_distance_func(pt_1, pt_2);
+                float dist = neuron_distance_metric(pt_1, pt_2);
                 neuron_dist_matrix.get_vec(dist_idx_1, dist_idx_2)[0] = dist;
             }
     }
 
-    template<typename DataDistanceFunc>
+    template<typename DataDistanceMetric>
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
         // TODO: check that trainign isnt alredy in progress if this will be async
         data_provider_->reset();
@@ -594,7 +599,7 @@ public:
         MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
         // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
-        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceFunc>(
+        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
             model_view,
             neuron_dists_view,
             *data_provider_,
