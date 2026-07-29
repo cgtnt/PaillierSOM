@@ -19,7 +19,7 @@ using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
 // SHARED
 
 template<typename T>
-class GridView {
+class MatrixView {
 private:
     size_t x_dim_, y_dim_, vec_dim_;
     std::span<T> data_;
@@ -29,11 +29,11 @@ private:
     }
 
 public:
-    GridView(size_t x_d, size_t y_d, size_t vec_d, std::span<T> data) 
+    MatrixView(size_t x_d, size_t y_d, size_t vec_d, std::span<T> data) 
         : x_dim_(x_d), y_dim_(y_d), vec_dim_(vec_d), data_(data) {};
 
     template<typename U>
-    GridView(const GridView<U>& other)
+    MatrixView(const MatrixView<U>& other)
         : x_dim_(other.get_x_dim()), y_dim_(other.get_y_dim()), vec_dim_(other.get_vec_dim()), data_(other.data()) {};
 
     inline size_t get_x_dim() const { return x_dim_; }
@@ -44,7 +44,7 @@ public:
     inline std::span<T> data() const { return data_; }
 
     inline std::span<T> get_vec(size_t x, size_t y) const {
-        return data_.subspan(get_idx_(x,y ), vec_dim_);
+        return data_.subspan(get_idx_(x, y), vec_dim_);
     }
 };
 
@@ -53,6 +53,9 @@ struct EuclideanSquaredDistance {
     static float calculate(std::span<const float> a, std::span<const float> b) noexcept;
 };
 
+struct EuclideanDistance {
+    static float calculate(std::span<const float> a, std::span<const float> b) noexcept;
+};
 
 struct ModelUpdate {
     std::vector<float> sums;
@@ -65,22 +68,22 @@ struct ModelUpdate {
 
 class ModelTrainer {
 public:
-    static void update_model(GridView<float> model, const ModelUpdate& update);
+    static void update_model(MatrixView<float> model, const ModelUpdate& update);
 
     template<typename DataProvider, typename DistanceMetric>
-    static void train_update(GridView<const float> model, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& update_scratch, ModelUpdate& out) {
+    static void train_update(MatrixView<const float> model, MatrixView<const float> neuron_dists, DataProvider& training_data_provider, float nbhd_radius, ModelUpdate& update_scratch, ModelUpdate& out) {
         auto x_dim = model.get_x_dim();
         auto y_dim = model.get_y_dim();
         auto vec_dim = model.get_vec_dim();
 
-        GridView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch.sums);
-        GridView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch.counts);
+        MatrixView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch.sums);
+        MatrixView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch.counts);
 
         std::ranges::fill(update_scratch.sums, 0);
         std::ranges::fill(update_scratch.counts, 0);
 
-        GridView<float> out_sums_view(x_dim, y_dim, vec_dim, out.sums);
-        GridView<float> out_counts_view(x_dim, y_dim, 1, out.counts);
+        MatrixView<float> out_sums_view(x_dim, y_dim, vec_dim, out.sums);
+        MatrixView<float> out_counts_view(x_dim, y_dim, 1, out.counts);
 
         std::ranges::fill(out.sums, 0);
         std::ranges::fill(out.counts, 0);
@@ -118,32 +121,76 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        // applying nbhd function to grid
-        for (size_t src_x = 0; src_x < x_dim; ++src_x) {
-            for (size_t src_y = 0; src_y < y_dim; ++src_y) {
-                float src_count = temp_counts_view.get_vec(src_x, src_y)[0];
+        // use neuron dists 
 
-                if (src_count == 0)
-                    continue;
+        std::vector<float> thetas(neuron_dists.data().size(), 0);
+        MatrixView<float> thetas_matrix(neuron_dists.get_x_dim(), neuron_dists.get_y_dim(), neuron_dists.get_vec_dim(), thetas);
+    
+        // calculating theta matrix
+        for (size_t row_x = 0; row_x < x_dim; ++row_x)
+        for (size_t row_y = 0; row_y < y_dim; ++row_y) 
+        {
+            size_t neuron_idx_1 = row_x * y_dim + row_y;
 
-                auto src_sums = temp_sums_view.get_vec(src_x, src_y);
+            for (size_t col_x = 0; col_x < x_dim; ++col_x)
+            for (size_t col_y = 0; col_y < y_dim; ++col_y) 
+            {
+                size_t neuron_idx_2 = col_x * y_dim + col_y;
+                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] = std::exp(neuron_dists.get_vec(neuron_idx_1, neuron_idx_2)[0] * inv_sq_sigma);
+            }
+        }
 
-                for (size_t dest_x = 0; dest_x < x_dim; ++dest_x) {
-                    for (size_t dest_y = 0; dest_y < y_dim; ++dest_y) {
-                        float dist_x = static_cast<float>(src_x) - dest_x;
-                        float dist_y = static_cast<float>(src_y) - dest_y;
-                        float grid_dist_sq = (dist_x * dist_x) + (dist_y * dist_y);
+        // normalizing rows of theta matrix
+        for (size_t row_x = 0; row_x < x_dim; ++row_x)
+        for (size_t row_y = 0; row_y < y_dim; ++row_y) 
+        {
+            size_t neuron_idx_1 = row_x * y_dim + row_y;
 
-                        float theta = std::exp(grid_dist_sq * inv_sq_sigma);
+            float row_sum = 0;
 
-                        auto dest_sums = out_sums_view.get_vec(dest_x, dest_y);
-                        auto dest_counts = out_counts_view.get_vec(dest_x, dest_y);
-                        
-                        dest_counts[0] += src_count * theta;
-                        for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
-                            dest_sums[v_idx] += src_sums[v_idx] * theta;
-                    }
-                }
+            // sum all values in row
+            for (size_t col_x = 0; col_x < x_dim; ++col_x)
+            for (size_t col_y = 0; col_y < y_dim; ++col_y) 
+            {
+                size_t neuron_idx_2 = col_x * y_dim + col_y;
+                row_sum += thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0];
+            }
+
+            // normalize each value in row
+            for (size_t col_x = 0; col_x < x_dim; ++col_x)
+            for (size_t col_y = 0; col_y < y_dim; ++col_y) 
+            {
+                size_t neuron_idx_2 = col_x * y_dim + col_y;
+                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] /= row_sum;
+            }
+    
+        }
+        
+
+        // applying nbhd function
+        for (size_t src_x = 0; src_x < x_dim; ++src_x)
+        for (size_t src_y = 0; src_y < y_dim; ++src_y) 
+        {
+            float src_count = temp_counts_view.get_vec(src_x, src_y)[0];
+
+            if (src_count == 0)
+                continue;
+
+            auto src_sums = temp_sums_view.get_vec(src_x, src_y);
+
+            for (size_t dest_x = 0; dest_x < x_dim; ++dest_x) 
+            for (size_t dest_y = 0; dest_y < y_dim; ++dest_y) 
+            {
+                    size_t dist_idx_1 = src_x * y_dim + src_y;
+                    size_t dist_idx_2 = dest_x * y_dim + dest_y;
+                    float theta = thetas_matrix.get_vec(dist_idx_1, dist_idx_2)[0];
+
+                    auto dest_sums = out_sums_view.get_vec(dest_x, dest_y);
+                    auto dest_counts = out_counts_view.get_vec(dest_x, dest_y);
+                    
+                    dest_counts[0] += src_count * theta;
+                    for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
+                        dest_sums[v_idx] += src_sums[v_idx] * theta;
             }
         }
     }
@@ -369,7 +416,7 @@ public:
         std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
         model_init_strategy(model_data, feature_infos);
 
-        GridView<float> model_view(x_dim, y_dim, vec_dim, model_data);
+        MatrixView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
         size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, model_view.size());
@@ -407,7 +454,13 @@ public:
             decryption_host->fetch_decrypted(decrypted_blocks);
 
             // unpacking and dequantization
-            UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
+            UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(
+                decrypted_blocks,
+                feature_quant_infos,
+                counts_quant_info,
+                padding_bits,
+                update_buffer
+            );
             
             // model update
             ModelTrainingStrategy::update_model(model_view, update_buffer);
@@ -466,7 +519,10 @@ private:
     QuantizationInfo counts_quant_info_;
 
     size_t x_dim_, y_dim_, vec_dim_;
+
     std::vector<float> model_weights_;
+    std::vector<float> neuron_dists_;
+
     std::vector<uint8_t> local_enc_buffer_;
     std::vector<uint8_t> local_plain_buffer_;
     ModelUpdate local_update_buffer_;
@@ -481,7 +537,9 @@ public:
         size_t num_aggregations, 
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_info,
-        std::unique_ptr<DataProvider>&& data_provider
+        std::unique_ptr<DataProvider>&& data_provider,
+        std::function<float (std::span<const float>, std::span<const float>)> neuron_distance_func = 
+            [](std::span<const float> vec_1, std::span<const float> vec_2) { return EuclideanSquaredDistance::calculate(vec_1, vec_2); }
     ) {
         padding_bits_ = std::ceil(std::log2(num_aggregations));
         x_dim_ = x_dim;
@@ -492,26 +550,65 @@ public:
         feature_quant_infos_ = feature_quant_infos;
         counts_quant_info_ = counts_quant_info;
 
+        size_t total_neurons = x_dim_ * y_dim_;
         size_t total_features = x_dim * y_dim * vec_dim;
         num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, x_dim_ * y_dim_);
 
         model_weights_.resize(total_features, 0);
+        neuron_dists_.resize(total_neurons * total_neurons, 0);
+
         local_enc_buffer_.resize(num_blocks_ * Paillier::cipher_bytes, 0);
         local_plain_buffer_.resize(num_blocks_ * Paillier::plain_bytes, 0);
         local_update_buffer_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
         local_update_scratch_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
+
+
+        // calculate neuron dist matrix
+        MatrixView<float> neuron_dist_matrix(total_neurons, total_neurons, 1, neuron_dists_);
+        std::array<float, 2> pt_1;
+        std::array<float, 2> pt_2;
+               
+        for (size_t x_1 = 0; x_1 < x_dim_; ++x_1)
+        for (size_t y_1 = 0; y_1 < y_dim_; ++y_1)
+            for (size_t x_2 = 0; x_2 < x_dim_; ++x_2)
+            for (size_t y_2 = 0; y_2 < y_dim_; ++y_2) 
+            {
+                size_t dist_idx_1 = x_1 * y_dim_ + y_1;
+                size_t dist_idx_2 = x_2 * y_dim_ + y_2;
+
+                pt_1[0] = x_1, pt_1[1] = y_1;   
+                pt_2[0] = x_2, pt_2[1] = y_2;   
+
+                float dist = neuron_distance_func(pt_1, pt_2);
+                neuron_dist_matrix.get_vec(dist_idx_1, dist_idx_2)[0] = dist;
+            }
     }
 
+    template<typename DataDistanceFunc>
     void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
         // TODO: check that trainign isnt alredy in progress if this will be async
         data_provider_->reset();
         model_weights_.assign(model_weights.begin(), model_weights.end());
 
-        GridView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
+        MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
+        MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
         // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
-        ModelTrainingStrategy::template train_update<DataProvider, EuclideanSquaredDistance>(model_view, *data_provider_, nbhd_radius, local_update_scratch_, local_update_buffer_);
-        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
+        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceFunc>(
+            model_view,
+            neuron_dists_view,
+            *data_provider_,
+            nbhd_radius,
+            local_update_scratch_,
+            local_update_buffer_
+        );
+        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
+            local_update_buffer_,
+            feature_quant_infos_,
+            counts_quant_info_,
+            padding_bits_,
+            local_plain_buffer_
+        );
 
         for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
             std::span<const uint8_t, Paillier::plain_bytes> block(

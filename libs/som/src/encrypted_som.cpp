@@ -53,13 +53,13 @@ ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim) {
 }
 
 
-void ModelTrainer::update_model(GridView<float> model, const ModelUpdate& update) {
+void ModelTrainer::update_model(MatrixView<float> model, const ModelUpdate& update) {
     size_t vec_dim = model.get_vec_dim();
     size_t x_dim = model.get_x_dim();
     size_t y_dim = model.get_y_dim();
 
-    GridView<const float> sums_view(x_dim, y_dim, vec_dim, update.sums);
-    GridView<const float> counts_view(x_dim, y_dim, 1, update.counts);
+    MatrixView<const float> sums_view(x_dim, y_dim, vec_dim, update.sums);
+    MatrixView<const float> counts_view(x_dim, y_dim, 1, update.counts);
 
     for (size_t x = 0; x < x_dim; ++x) {
         for (size_t y = 0; y < y_dim; ++y) {
@@ -89,6 +89,16 @@ float EuclideanSquaredDistance::calculate(std::span<const float> a, std::span<co
     return dist;
 }
 
+float EuclideanDistance::calculate(std::span<const float> a, std::span<const float> b) noexcept {
+    float dist_sqr = 0;
+
+    for (size_t i = 0; i < a.size(); ++i) {
+        float coor_diff = a[i] - b[i];
+        dist_sqr += coor_diff * coor_diff;
+    }   
+
+    return std::sqrt(dist_sqr);
+}
 
 BinFileDatasetProvider::BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b) 
 : vec_dim_(vec_dim), filepath_(std::string(filepath)), file_(filepath_, std::ios::binary) {
@@ -316,7 +326,7 @@ void DataHostLocalEmulator::initialize_job(
 void DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd_radius) {
    // in a real datahost impl here the mdoel would be serialized and sent over network
     // the receiving network handler would then deserialie it into std::span<const float> and pass to DataHostManager 
-    host_manager_->start_epoch(model, nbhd_radius);   
+    host_manager_->start_epoch<EuclideanSquaredDistance>(model, nbhd_radius);   
 }
 
 void DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {

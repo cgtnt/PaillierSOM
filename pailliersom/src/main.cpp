@@ -7,7 +7,7 @@
 #include <memory>
 #include <algorithm>
 
-void temp_export_csv(const std::string& filepath, GridView<float> model) {
+void temp_export_csv(const std::string& filepath, MatrixView<float> model) {
     std::ofstream output(filepath);
     for (size_t x = 0; x < model.get_x_dim(); ++x) {
         for (size_t y = 0; y < model.get_y_dim(); ++y) {
@@ -21,8 +21,8 @@ void temp_export_csv(const std::string& filepath, GridView<float> model) {
 int main() {
     auto keypair = Paillier::generate_keypair();
 
-    size_t x_dim = 1;
-    size_t y_dim = 1;
+    size_t x_dim = 10;
+    size_t y_dim = 10;
     size_t vec_dim = 3;
 
     size_t num_hosts = 1;
@@ -34,15 +34,15 @@ int main() {
     for (size_t i = 0; i < vec_dim; ++i)
         feature_quant_infos.push_back({
             .offset = 0,
-            .scale = 0.0001,
-            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 32 },
+            .scale = 0.01,
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 40 },
             .num_hosts = num_hosts
         });
 
     QuantizationInfo counts_quant_info {
         .offset = 0,
         .scale = 1,
-        .feature_info = { .min_value = 0, .max_value = 10000 * 255, .bits_precision = 40 },
+        .feature_info = { .min_value = 0, .max_value = 10000, .bits_precision = 40 },
         .num_hosts = num_hosts
     };
 
@@ -67,7 +67,7 @@ int main() {
         counts_quant_info
     );
 
-    temp_export_csv(out_path, GridView<float>(x_dim, y_dim, vec_dim, model_result));
+    temp_export_csv(out_path, MatrixView<float>(x_dim, y_dim, vec_dim, model_result));
 
     return 0;
 }
