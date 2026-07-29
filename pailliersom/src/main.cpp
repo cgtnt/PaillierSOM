@@ -21,13 +21,13 @@ void temp_export_csv(const std::string& filepath, GridView<float> model) {
 int main() {
     auto keypair = Paillier::generate_keypair();
 
-    size_t x_dim = 10;
-    size_t y_dim = 10;
+    size_t x_dim = 1;
+    size_t y_dim = 1;
     size_t vec_dim = 3;
 
-    size_t num_hosts = 2;
+    size_t num_hosts = 1;
 
-    std::string data_path = "rgb_dataset.bin";
+    std::string data_path = "data/rgb_10k.bin";
     std::string out_path = "model.csv";
 
     std::vector<QuantizationInfo> feature_quant_infos;
@@ -35,14 +35,14 @@ int main() {
         feature_quant_infos.push_back({
             .offset = 0,
             .scale = 0.0001,
-            .feature_info = { .min_value = 0, .max_value = 1, .bits_precision = 20 },
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 32 },
             .num_hosts = num_hosts
         });
 
     QuantizationInfo counts_quant_info {
         .offset = 0,
         .scale = 1,
-        .feature_info = { .min_value = 0, .max_value = 500000, .bits_precision = 32 },
+        .feature_info = { .min_value = 0, .max_value = 10000 * 255, .bits_precision = 40 },
         .num_hosts = num_hosts
     };
 
@@ -58,7 +58,7 @@ int main() {
         keypair.pub_key
     );
 
-    std::vector<float> nbhd_radii = { 5 };
+    std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
 
     std::vector<float> model_result = coordinator.train(
         x_dim, y_dim, vec_dim,
