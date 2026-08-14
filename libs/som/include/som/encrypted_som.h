@@ -1,3 +1,6 @@
+#ifndef ENCRYPTED_SOM_H_
+#define ENCRYPTED_SOM_H_
+
 #include "paillier/paillier.h"
 
 #include <vector>
@@ -215,6 +218,10 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
     float scale; 
     FeatureInfo feature_info;
     size_t num_hosts;
+};
+
+class QuantizationInfoCalculator {
+
 };
 
 constexpr size_t PAILLIER_PACKING_BITS_PER_BLOCK = (Paillier::plain_bytes - 1) * 8;
@@ -679,3 +686,5 @@ public:
     void start_decryption(std::span<const uint8_t> ciphertext) override;
     void fetch_decrypted(std::span<uint8_t> out) override;
 };
+
+#endif

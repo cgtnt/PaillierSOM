@@ -1,11 +1,12 @@
 #include "som/encrypted_som.h"
 
+#include "https_data_host.h"
+
 #include <iostream>
 #include <vector>
 #include <string>
 #include <fstream>
 #include <memory>
-#include <algorithm>
 
 void temp_export_csv(const std::string& filepath, MatrixView<float> model) {
     std::ofstream output(filepath);
