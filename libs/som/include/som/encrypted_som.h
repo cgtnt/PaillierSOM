@@ -3,6 +3,7 @@
 
 #include "paillier/paillier.h"
 
+#include <future>
 #include <vector>
 #include <span>
 #include <cmath>
@@ -455,14 +456,14 @@ public:
                 data_host->start_epoch(model_data, nbhd_radius);
 
             // receiveing trainign updates
-            for (auto&& data_host : data_hosts_) {
+            for (auto&& data_host : data_hosts_)
                 data_host->fetch_and_accumulate_updates(accumulator, evaluator_);
-            }
-
+    
             // decryption of updates
             auto& decryption_host = data_hosts_[0];
+
             decryption_host->start_decryption(accumulator.get_accumulator());       
-            
+
             decryption_host->fetch_decrypted(decrypted_blocks);
 
             // unpacking and dequantization

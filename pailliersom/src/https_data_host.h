@@ -4,6 +4,12 @@
 #include "som/encrypted_som.h"
 #include "httplib.h"
 
+constexpr char JOB_ROUTE[] = "job";
+constexpr char EPOCH_ROUTE[] = "epoch";
+constexpr char DECRYPTION_ROUTE[] = "decrypt";
+
+constexpr char BINARY_JSON_CONTENT_TYPE[] = "application/cbor";
+
 class HTTPSDataHost : public DataHost {
 private:
     httplib::Client http_client_;

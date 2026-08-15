@@ -33,20 +33,64 @@ void HTTPSDataHost::initialize_job(
 
     obj["counts_quant_info"] = counts_quant_info;
 
-    // send over network
+    // serialize
+    std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
+    // send over network
+    auto res = http_client_.Post(
+        std::string("/") + JOB_ROUTE,
+        httplib::Headers{},
+        reinterpret_cast<char*>(serialized.data()),
+        serialized.size(),
+        BINARY_JSON_CONTENT_TYPE
+    );
+    
+    // TODO: res handling, error handling
 }
 
 void HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius) {
+    json obj;
 
+    obj["model"] = model;
+    obj["nbhd_radius"] = nbhd_radius;
+
+    // serialize
+    std::vector<std::uint8_t> serialized = json::to_cbor(obj);
+
+    // send over network
+    auto res = http_client_.Post(
+        std::string("/") + EPOCH_ROUTE,
+        httplib::Headers{},
+        reinterpret_cast<char*>(serialized.data()),
+        serialized.size(),
+        BINARY_JSON_CONTENT_TYPE
+    );
+
+    // TODO: res handling, error handling
 }
 
 void HTTPSDataHost::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
-
+ 
 }
 
 void HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertext) {
+    json obj;
 
+    obj["ciphertext"] = ciphertext;
+
+    // serialize
+    std::vector<std::uint8_t> serialized = json::to_cbor(obj);
+
+    // send over network
+    auto res = http_client_.Post(
+        std::string("/") + DECRYPTION_ROUTE,
+        httplib::Headers{},
+        reinterpret_cast<char*>(serialized.data()),
+        serialized.size(),
+        BINARY_JSON_CONTENT_TYPE
+    );
+
+    // TODO: res handling, error handling
 }
 
 void HTTPSDataHost::fetch_decrypted(std::span<uint8_t> out) {
