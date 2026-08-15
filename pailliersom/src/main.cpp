@@ -49,29 +49,29 @@ int main() {
 
     HTTPSDataHost host("https://localhost:8080", "aux/client_cert.pem", "aux/client_key.pem");
     host.initialize_job(x_dim, y_dim, vec_dim, num_hosts, feature_quant_infos, counts_quant_info);
-    //
-    // std::vector<std::unique_ptr<DataHost>> data_hosts;
-    // for (size_t i = 0; i < num_hosts; ++i)
-    //     data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
-    //         std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
-    //         data_path
-    //     ));
-    //
-    // CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
-    //     std::move(data_hosts),
-    //     keypair.pub_key
-    // );
-    //
-    // std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
-    //
-    // std::vector<float> model_result = coordinator.train(
-    //     x_dim, y_dim, vec_dim,
-    //     nbhd_radii,
-    //     feature_quant_infos,
-    //     counts_quant_info
-    // );
-    //
-    // temp_export_csv(out_path, MatrixView<float>(x_dim, y_dim, vec_dim, model_result));
+
+    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    for (size_t i = 0; i < num_hosts; ++i)
+        data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+            std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+            data_path
+        ));
+
+    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+        std::move(data_hosts),
+        keypair.pub_key
+    );
+
+    std::vector<float> nbhd_radii = { 5, 4, 3, 2, 1 };
+
+    std::vector<float> model_result = coordinator.train(
+        x_dim, y_dim, vec_dim,
+        nbhd_radii,
+        feature_quant_infos,
+        counts_quant_info
+    );
+
+    temp_export_csv(out_path, MatrixView<float>(x_dim, y_dim, vec_dim, model_result));
 
     return 0;
 }

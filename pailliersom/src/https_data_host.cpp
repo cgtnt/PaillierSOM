@@ -13,9 +13,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FeatureInfo, min_value, max_value, bits_preci
 HTTPSDataHost::HTTPSDataHost(std::string_view host_port, std::string_view client_cert_path, std::string_view client_key_path)
 : http_client_(std::string(host_port), std::string(client_cert_path), std::string(client_key_path)) {
      // TODO: any client settings here
+    http_client_.set_keep_alive(true);
 };
 
-void HTTPSDataHost::initialize_job(
+RequestStatus HTTPSDataHost::initialize_job(
     size_t x_dim, size_t y_dim, size_t vec_dim,
     size_t num_aggregations, 
     const std::vector<QuantizationInfo>& feature_quant_infos,
@@ -48,7 +49,7 @@ void HTTPSDataHost::initialize_job(
     // TODO: res handling, error handling
 }
 
-void HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius) {
+RequestStatus HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius) {
     json obj;
 
     obj["model"] = model;
@@ -69,11 +70,11 @@ void HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius)
     // TODO: res handling, error handling
 }
 
-void HTTPSDataHost::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
+RequestStatus HTTPSDataHost::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
  
 }
 
-void HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertext) {
+RequestStatus HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertext) {
     json obj;
 
     obj["ciphertext"] = ciphertext;
@@ -93,6 +94,6 @@ void HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertext) {
     // TODO: res handling, error handling
 }
 
-void HTTPSDataHost::fetch_decrypted(std::span<uint8_t> out) {
+RequestStatus HTTPSDataHost::fetch_decrypted(std::span<uint8_t> out) {
 
 }

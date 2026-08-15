@@ -3,7 +3,7 @@
 
 #include "paillier/paillier.h"
 
-#include <future>
+#include <chrono>
 #include <vector>
 #include <span>
 #include <cmath>
@@ -373,21 +373,29 @@ public:
 };
 
 
+// LOGICAL request status, NOT NETWORK REQUEST!
+enum class RequestStatus {
+    SUCCESS,
+    FAILED_IN_PROGRESS,
+    FAILED_FAULT
+};
+
+
 class DataHost {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
-    virtual void initialize_job(
+    virtual RequestStatus initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_info
     ) = 0;
 
-    virtual void start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
-    virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0;
+    virtual RequestStatus start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
+    virtual RequestStatus fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0;
 
-    virtual void start_decryption(std::span<const uint8_t> ciphertext) = 0;
-    virtual void fetch_decrypted(std::span<uint8_t> out) = 0;
+    virtual RequestStatus start_decryption(std::span<const uint8_t> ciphertext) = 0;
+    virtual RequestStatus fetch_decrypted(std::span<uint8_t> out) = 0;
 
     virtual ~DataHost() = default;
 };
@@ -395,6 +403,17 @@ public: //FIXME: this API will need to change, right now all this is synchronous
 
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
 
+
+namespace util {
+    bool poll(std::function<bool()> f, std::chrono::milliseconds delay, size_t max_tries = std::numeric_limits<size_t>::max());
+};
+
+
+constexpr size_t POLL_UPDATES_DELAY_MS = 5000;
+constexpr size_t POLL_UPDATES_MAX_TRIES = 20;
+
+constexpr size_t POLL_DECRYPTION_DELAY_MS = 5000;
+constexpr size_t POLL_DECRYPTION_MAX_TRIES = 10;
 
 // this class to be instantiated after parsing config from CLI
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
@@ -456,15 +475,35 @@ public:
                 data_host->start_epoch(model_data, nbhd_radius);
 
             // receiveing trainign updates
-            for (auto&& data_host : data_hosts_)
-                data_host->fetch_and_accumulate_updates(accumulator, evaluator_);
+            bool success_poll_updates = util::poll(
+                [&](){
+                    bool all_done = false;
+                    for (auto&& data_host : data_hosts_)
+                        all_done &= (data_host->fetch_and_accumulate_updates(accumulator, evaluator_) == RequestStatus::SUCCESS);
+                    return all_done;
+                },
+                std::chrono::milliseconds(POLL_UPDATES_DELAY_MS),
+                POLL_UPDATES_MAX_TRIES
+            );
+
+            if (!success_poll_updates)
+                throw std::runtime_error("Failed to retrieve model updates from all hosts"); //FIXME: better message, handling
     
             // decryption of updates
             auto& decryption_host = data_hosts_[0];
 
             decryption_host->start_decryption(accumulator.get_accumulator());       
 
-            decryption_host->fetch_decrypted(decrypted_blocks);
+            bool success_poll_decrypted = util::poll(
+                [&](){
+                   return (decryption_host->fetch_decrypted(decrypted_blocks) == RequestStatus::SUCCESS);
+                },
+                std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS),
+                POLL_DECRYPTION_MAX_TRIES 
+            );
+
+            if (!success_poll_decrypted)
+                throw std::runtime_error("Failed to retrieve decrypted model updates from host"); //FIXME: better message, handling
 
             // unpacking and dequantization
             UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(
@@ -674,18 +713,18 @@ public:
     ) 
     : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
 
-    void initialize_job(
+    RequestStatus initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_inf
     ) override;
 
-    void start_epoch(std::span<const float> model, float nbhd_radius) override;   
-    void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
+    RequestStatus start_epoch(std::span<const float> model, float nbhd_radius) override;   
+    RequestStatus fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
 
-    void start_decryption(std::span<const uint8_t> ciphertext) override;
-    void fetch_decrypted(std::span<uint8_t> out) override;
+    RequestStatus start_decryption(std::span<const uint8_t> ciphertext) override;
+    RequestStatus fetch_decrypted(std::span<uint8_t> out) override;
 };
 
 #endif

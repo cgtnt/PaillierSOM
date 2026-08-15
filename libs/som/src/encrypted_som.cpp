@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <exception>
+#include <thread>
 #include <random>
 #include <iostream>
 
@@ -171,6 +172,18 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
 }
 
 
+bool util::poll(std::function<bool()> f, std::chrono::milliseconds delay, size_t max_tries) {
+    for (size_t tries = 0; tries < max_tries; ++tries) {
+        if (f())
+            return true;
+
+        std::this_thread::sleep_for(delay);
+    }   
+
+    return false;
+}
+
+
 uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInfo& quant_info) {
     float scaled = std::round(value / quant_info.scale + quant_info.offset);
 
@@ -306,7 +319,7 @@ uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
 
 // MOCKING
 //
-void DataHostLocalEmulator::initialize_job(
+RequestStatus DataHostLocalEmulator::initialize_job(
     size_t x_dim, size_t y_dim, size_t vec_dim,
     size_t num_aggregations, 
     const std::vector<QuantizationInfo>& feature_quant_infos,
@@ -319,15 +332,18 @@ void DataHostLocalEmulator::initialize_job(
         counts_quant_info, 
         std::make_unique<BinFileDatasetProvider>(vec_dim, data_filepath_)
     );
+
+    return RequestStatus::SUCCESS;
 }
 
-void DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd_radius) {
+RequestStatus DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd_radius) {
    // in a real datahost impl here the mdoel would be serialized and sent over network
     // the receiving network handler would then deserialie it into std::span<const float> and pass to DataHostManager 
     host_manager_->start_epoch<EuclideanSquaredDistance>(model, nbhd_radius);   
+    return RequestStatus::SUCCESS;
 }
 
-void DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
+RequestStatus DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
     auto updates = host_manager_->get_enc_updates();
 
     for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
@@ -337,13 +353,17 @@ void DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumula
         );
         accumulator.add_block(block_idx, block, evaluator);
     }
+
+    return RequestStatus::SUCCESS;
 }
 
-void DataHostLocalEmulator::start_decryption(std::span<const uint8_t> ciphertext) {
+RequestStatus DataHostLocalEmulator::start_decryption(std::span<const uint8_t> ciphertext) {
     host_manager_->start_decryption(ciphertext);
+    return RequestStatus::SUCCESS;
 }
 
-void DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
+RequestStatus DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
     auto plain = host_manager_->get_decrypted();
     std::memcpy(out.data(), plain.data(), plain.size());
+    return RequestStatus::SUCCESS;
 }
