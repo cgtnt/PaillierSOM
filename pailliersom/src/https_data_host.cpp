@@ -16,6 +16,27 @@ HTTPSDataHost::HTTPSDataHost(std::string_view host_port, std::string_view client
     http_client_.set_keep_alive(true);
 };
 
+RequestStatus HTTPSDataHost::post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers) {
+    return request_util::retry(
+        [&](){
+            auto res = http_client_.Post(
+                route,
+                headers,
+                reinterpret_cast<char*>(body.data()),
+                body.size(),
+                BINARY_JSON_CONTENT_TYPE
+            );
+
+            if (res)
+                return request_util::translate_http_code(res->status);
+            else 
+                throw std::runtime_error(std::format("POST {} - Network error: {}", route, httplib::to_string(res.error())));
+        },
+        std::chrono::milliseconds(RETRY_NET_ERR_DELAY_MS),
+        RETRY_NET_ERR_MAX_TRIES
+    );
+}
+
 RequestStatus HTTPSDataHost::initialize_job(
     size_t x_dim, size_t y_dim, size_t vec_dim,
     size_t num_aggregations, 
@@ -38,15 +59,8 @@ RequestStatus HTTPSDataHost::initialize_job(
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    auto res = http_client_.Post(
-        std::string("/") + JOB_ROUTE,
-        httplib::Headers{},
-        reinterpret_cast<char*>(serialized.data()),
-        serialized.size(),
-        BINARY_JSON_CONTENT_TYPE
-    );
-    
-    // TODO: res handling, error handling
+    std::string route = std::string("/") + JOB_ROUTE;
+    return post_cbor_with_retry(route, serialized, httplib::Headers{});
 }
 
 RequestStatus HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius) {
@@ -59,15 +73,8 @@ RequestStatus HTTPSDataHost::start_epoch(std::span<const float> model, float nbh
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    auto res = http_client_.Post(
-        std::string("/") + EPOCH_ROUTE,
-        httplib::Headers{},
-        reinterpret_cast<char*>(serialized.data()),
-        serialized.size(),
-        BINARY_JSON_CONTENT_TYPE
-    );
-
-    // TODO: res handling, error handling
+    std::string route = std::string("/") + EPOCH_ROUTE;
+    return post_cbor_with_retry(route, serialized, httplib::Headers{});
 }
 
 RequestStatus HTTPSDataHost::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
@@ -83,15 +90,8 @@ RequestStatus HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertex
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    auto res = http_client_.Post(
-        std::string("/") + DECRYPTION_ROUTE,
-        httplib::Headers{},
-        reinterpret_cast<char*>(serialized.data()),
-        serialized.size(),
-        BINARY_JSON_CONTENT_TYPE
-    );
-
-    // TODO: res handling, error handling
+    std::string route = std::string("/") + DECRYPTION_ROUTE;
+    return post_cbor_with_retry(route, serialized, httplib::Headers{});
 }
 
 RequestStatus HTTPSDataHost::fetch_decrypted(std::span<uint8_t> out) {

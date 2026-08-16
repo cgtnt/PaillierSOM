@@ -376,8 +376,7 @@ public:
 // LOGICAL request status, NOT NETWORK REQUEST!
 enum class RequestStatus {
     SUCCESS,
-    FAILED_IN_PROGRESS,
-    FAILED_FAULT
+    FAILED_IN_PROGRESS
 };
 
 
@@ -404,8 +403,15 @@ public: //FIXME: this API will need to change, right now all this is synchronous
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
 
 
-namespace util {
-    bool poll(std::function<bool()> f, std::chrono::milliseconds delay, size_t max_tries = std::numeric_limits<size_t>::max());
+namespace request_util {
+    RequestStatus retry(
+        std::function<RequestStatus()> f,
+        std::chrono::milliseconds delay,
+        size_t max_tries = std::numeric_limits<size_t>::max(),
+        std::function<bool(RequestStatus)> success_condition = [](RequestStatus rs) { return rs == RequestStatus::SUCCESS; }
+    );
+
+    RequestStatus translate_http_code(size_t code);
 };
 
 
@@ -474,37 +480,56 @@ public:
             for (auto&& data_host : data_hosts_)
                 data_host->start_epoch(model_data, nbhd_radius);
 
+            std::vector<bool> accumulated(false, data_hosts_.size());
+
             // receiveing trainign updates
-            bool success_poll_updates = util::poll(
+            RequestStatus poll_updates_status = request_util::retry(
                 [&](){
-                    bool all_done = false;
-                    for (auto&& data_host : data_hosts_)
-                        all_done &= (data_host->fetch_and_accumulate_updates(accumulator, evaluator_) == RequestStatus::SUCCESS);
+                    RequestStatus all_done = RequestStatus::SUCCESS;
+
+                    for (size_t dh_idx = 0; dh_idx < data_hosts_.size(); ++dh_idx) {
+                        if (accumulated[dh_idx])
+                            continue;
+
+                        auto&& data_host = data_hosts_[dh_idx];
+
+                        switch (data_host->fetch_and_accumulate_updates(accumulator, evaluator_)) {
+                            case RequestStatus::SUCCESS:
+                                accumulated[dh_idx] = true;
+                                break;
+                            case RequestStatus::FAILED_IN_PROGRESS:
+                                all_done = RequestStatus::FAILED_IN_PROGRESS;       
+                                break;
+                            default:
+                                throw std::invalid_argument("Unhandled RequestStatus");
+                        }
+                    }
+
                     return all_done;
                 },
                 std::chrono::milliseconds(POLL_UPDATES_DELAY_MS),
                 POLL_UPDATES_MAX_TRIES
             );
 
-            if (!success_poll_updates)
-                throw std::runtime_error("Failed to retrieve model updates from all hosts"); //FIXME: better message, handling
+            if (poll_updates_status == RequestStatus::FAILED_IN_PROGRESS)
+                throw std::runtime_error("Failed to retrieve model updates from all hosts in time, not all done processing"); //FIXME: better message, handling
     
             // decryption of updates
             auto& decryption_host = data_hosts_[0];
 
             decryption_host->start_decryption(accumulator.get_accumulator());       
 
-            bool success_poll_decrypted = util::poll(
+            RequestStatus poll_decryption_status = request_util::retry(
                 [&](){
-                   return (decryption_host->fetch_decrypted(decrypted_blocks) == RequestStatus::SUCCESS);
+                   return decryption_host->fetch_decrypted(decrypted_blocks);
                 },
                 std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS),
                 POLL_DECRYPTION_MAX_TRIES 
             );
 
-            if (!success_poll_decrypted)
-                throw std::runtime_error("Failed to retrieve decrypted model updates from host"); //FIXME: better message, handling
-
+            if (poll_decryption_status == RequestStatus::FAILED_IN_PROGRESS)
+                throw std::runtime_error("Failed to retrieve decrypted model updates from host in time, not done processing"); //FIXME: better message, handling
+            
             // unpacking and dequantization
             UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(
                 decrypted_blocks,

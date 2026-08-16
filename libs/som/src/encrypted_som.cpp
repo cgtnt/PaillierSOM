@@ -172,17 +172,36 @@ void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> fe
 }
 
 
-bool util::poll(std::function<bool()> f, std::chrono::milliseconds delay, size_t max_tries) {
+RequestStatus request_util::retry(std::function<RequestStatus()> f, std::chrono::milliseconds delay,size_t max_tries, std::function<bool(RequestStatus)> success_condition) {
+    RequestStatus res;
+
     for (size_t tries = 0; tries < max_tries; ++tries) {
-        if (f())
-            return true;
+        try {
+            res = f();
+        
+            if (success_condition(res))
+                break;
+        } catch (const std::runtime_error& e) {
+            if (tries == max_tries - 1)
+                throw;
+        }
 
         std::this_thread::sleep_for(delay);
     }   
 
-    return false;
+    return res;
 }
 
+RequestStatus request_util::translate_http_code(size_t code) {
+    switch (code) {
+        case 409:
+            return RequestStatus::FAILED_IN_PROGRESS;
+        case 200:
+            return RequestStatus::SUCCESS;
+        default:
+            throw std::runtime_error(std::format("Request failed with unexpected HTTP code: {}", code));
+    }
+}
 
 uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInfo& quant_info) {
     float scaled = std::round(value / quant_info.scale + quant_info.offset);

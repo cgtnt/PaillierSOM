@@ -8,11 +8,17 @@ constexpr char JOB_ROUTE[] = "job";
 constexpr char EPOCH_ROUTE[] = "epoch";
 constexpr char DECRYPTION_ROUTE[] = "decrypt";
 
+constexpr size_t RETRY_NET_ERR_DELAY_MS = 500;
+constexpr size_t RETRY_NET_ERR_MAX_TRIES = 3;
+
 constexpr char BINARY_JSON_CONTENT_TYPE[] = "application/cbor";
+
 
 class HTTPSDataHost : public DataHost {
 private:
     httplib::Client http_client_;
+
+    RequestStatus post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
 
 public:
     HTTPSDataHost(std::string_view scheme_host_port, std::string_view client_cert_path, std::string_view client_key_path);
