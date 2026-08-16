@@ -47,14 +47,20 @@ int main() {
         .num_hosts = num_hosts
     };
 
-    HTTPSDataHostProxy host("https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem");
-    host.initialize_job(x_dim, y_dim, vec_dim, num_hosts, feature_quant_infos, counts_quant_info);
+    // HTTPSDataHostProxy host("https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem");
+    // host.initialize_job(x_dim, y_dim, vec_dim, num_hosts, feature_quant_infos, counts_quant_info);
+
+    // std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
+    // for (size_t i = 0; i < num_hosts; ++i)
+    //     data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
+    //         std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
+    //         data_path
+    //     ));
 
     std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
     for (size_t i = 0; i < num_hosts; ++i)
-        data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
-            std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
-            data_path
+        data_hosts.push_back(std::make_unique<HTTPSDataHostProxy>(
+            "https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem"
         ));
 
     CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(

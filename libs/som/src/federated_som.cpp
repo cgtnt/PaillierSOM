@@ -363,7 +363,7 @@ RequestStatus DataHostLocalEmulator::start_epoch(std::span<const float> model, f
 }
 
 RequestStatus DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
-    auto updates = host_manager_->get_enc_updates();
+    auto updates = *(host_manager_->get_enc_updates());
 
     for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
         std::span<uint8_t, Paillier::cipher_bytes> block(
@@ -382,7 +382,7 @@ RequestStatus DataHostLocalEmulator::start_decryption(std::span<const uint8_t> c
 }
 
 RequestStatus DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
-    auto plain = host_manager_->get_decrypted();
+    auto plain = *(host_manager_->get_decrypted());
     std::memcpy(out.data(), plain.data(), plain.size());
     return RequestStatus::SUCCESS;
 }
