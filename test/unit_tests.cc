@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "paillier/paillier.h"
-#include "som/encrypted_som.h"
+#include "som/federated_som.h"
 
 TEST (PaillierCryptosystemTests, EncRoundTrip) {
     auto keypair = Paillier::generate_keypair();

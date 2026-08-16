@@ -1,4 +1,4 @@
-#include "https_data_host.h"
+#include "https_networking.h"
 
 #include "nlohmann/json.hpp"
 
@@ -16,8 +16,10 @@ HTTPSDataHost::HTTPSDataHost(std::string_view host_port, std::string_view client
     http_client_.set_keep_alive(true);
 };
 
-RequestStatus HTTPSDataHost::post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers) {
-    return request_util::retry(
+std::pair<RequestStatus, std::string> HTTPSDataHost::post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers) {
+    std::string res_body;
+
+    RequestStatus status = request_util::retry(
         [&](){
             auto res = http_client_.Post(
                 route,
@@ -27,14 +29,17 @@ RequestStatus HTTPSDataHost::post_cbor_with_retry(const std::string& route, std:
                 BINARY_JSON_CONTENT_TYPE
             );
 
-            if (res)
+            if (res) {
+                res_body = res->body;
                 return request_util::translate_http_code(res->status);
-            else 
+            } else 
                 throw std::runtime_error(std::format("POST {} - Network error: {}", route, httplib::to_string(res.error())));
         },
         std::chrono::milliseconds(RETRY_NET_ERR_DELAY_MS),
         RETRY_NET_ERR_MAX_TRIES
     );
+
+    return std::pair<RequestStatus, std::string>(status, std::move(res_body));
 }
 
 RequestStatus HTTPSDataHost::initialize_job(
@@ -60,7 +65,8 @@ RequestStatus HTTPSDataHost::initialize_job(
 
     // send over network
     std::string route = std::string("/") + JOB_ROUTE;
-    return post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    return status;
 }
 
 RequestStatus HTTPSDataHost::start_epoch(std::span<const float> model, float nbhd_radius) {
@@ -74,7 +80,8 @@ RequestStatus HTTPSDataHost::start_epoch(std::span<const float> model, float nbh
 
     // send over network
     std::string route = std::string("/") + EPOCH_ROUTE;
-    return post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    return status;
 }
 
 RequestStatus HTTPSDataHost::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
@@ -91,7 +98,8 @@ RequestStatus HTTPSDataHost::start_decryption(std::span<const uint8_t> ciphertex
 
     // send over network
     std::string route = std::string("/") + DECRYPTION_ROUTE;
-    return post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    return status;
 }
 
 RequestStatus HTTPSDataHost::fetch_decrypted(std::span<uint8_t> out) {

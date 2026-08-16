@@ -1,5 +1,5 @@
-#ifndef ENCRYPTED_SOM_H_
-#define ENCRYPTED_SOM_H_
+#ifndef FEDERATED_SOM_H_ 
+#define FEDERATED_SOM_H_
 
 #include "paillier/paillier.h"
 
@@ -222,7 +222,7 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
 };
 
 class QuantizationInfoCalculator {
-
+    // TODO: implement
 };
 
 constexpr size_t PAILLIER_PACKING_BITS_PER_BLOCK = (Paillier::plain_bytes - 1) * 8;

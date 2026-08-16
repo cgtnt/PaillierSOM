@@ -1,6 +1,6 @@
 add_library(som STATIC
-    include/som/encrypted_som.h
-    src/encrypted_som.cpp
+    include/som/federated_som.h
+    src/federated_som.cpp
 )
 
 target_include_directories(som PUBLIC include)

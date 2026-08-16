@@ -1,7 +1,7 @@
-#ifndef HTTPS_DATA_HOST_H_
-#define HTTPS_DATA_HOST_H_
+#ifndef HTTPS_NETWORKING_H_
+#define HTTPS_NETWORKING_H_
 
-#include "som/encrypted_som.h"
+#include "som/federated_som.h"
 #include "httplib.h"
 
 constexpr char JOB_ROUTE[] = "job";
@@ -18,7 +18,7 @@ class HTTPSDataHost : public DataHost {
 private:
     httplib::Client http_client_;
 
-    RequestStatus post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
+    std::pair<RequestStatus, std::string> post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
 
 public:
     HTTPSDataHost(std::string_view scheme_host_port, std::string_view client_cert_path, std::string_view client_key_path);
@@ -36,5 +36,8 @@ public:
     RequestStatus start_decryption(std::span<const uint8_t> ciphertext) override;
     RequestStatus fetch_decrypted(std::span<uint8_t> out) override;
 };
+
+
+
 
 #endif

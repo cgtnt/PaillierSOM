@@ -1,6 +1,6 @@
 add_executable(pailliersom 
     src/main.cpp
-    src/https_data_host.cpp
+    src/https_networking.cpp
 )
 
 target_link_libraries(pailliersom PRIVATE paillier)

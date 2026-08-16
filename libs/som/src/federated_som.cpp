@@ -1,4 +1,4 @@
-#include "../include/som/encrypted_som.h"
+#include "../include/som/federated_som.h"
 
 #include <cstring>
 #include <exception>

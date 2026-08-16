@@ -1,6 +1,6 @@
-#include "som/encrypted_som.h"
+#include "som/federated_som.h"
 
-#include "https_data_host.h"
+#include "https_networking.h"
 
 #include <iostream>
 #include <vector>
@@ -47,7 +47,7 @@ int main() {
         .num_hosts = num_hosts
     };
 
-    HTTPSDataHost host("https://localhost:8080", "aux/client_cert.pem", "aux/client_key.pem");
+    HTTPSDataHost host("https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem");
     host.initialize_job(x_dim, y_dim, vec_dim, num_hosts, feature_quant_infos, counts_quant_info);
 
     std::vector<std::unique_ptr<DataHost>> data_hosts;
