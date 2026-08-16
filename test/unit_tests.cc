@@ -401,7 +401,7 @@ TEST (FederatedTrainingMockNetwork, OneCentroidSOMOneHost) {
         .num_hosts = num_hosts
     };
 
-    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
     for (size_t i = 0; i < num_hosts; ++i)
         data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
             std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
@@ -456,7 +456,7 @@ TEST (FederatedTrainingMockNetwork, OneCentroidSOMThreeHosts) {
         .num_hosts = num_hosts
     };
 
-    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
 
     data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
         std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),
@@ -517,7 +517,7 @@ TEST (FederatedTrainingMockNetwork, OneCentroidSOMIntegerOneHost) {
         .num_hosts = num_hosts
     };
 
-    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
     for (size_t i = 0; i < num_hosts; ++i)
         data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
             std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),

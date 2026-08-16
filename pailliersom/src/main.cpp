@@ -47,10 +47,10 @@ int main() {
         .num_hosts = num_hosts
     };
 
-    HTTPSDataHost host("https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem");
+    HTTPSDataHostProxy host("https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem");
     host.initialize_job(x_dim, y_dim, vec_dim, num_hosts, feature_quant_infos, counts_quant_info);
 
-    std::vector<std::unique_ptr<DataHost>> data_hosts;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
     for (size_t i = 0; i < num_hosts; ++i)
         data_hosts.push_back(std::make_unique<DataHostLocalEmulator>(
             std::make_unique<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>(keypair),

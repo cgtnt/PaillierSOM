@@ -380,7 +380,7 @@ enum class RequestStatus {
 };
 
 
-class DataHost {
+class DataHostProxy {
 public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
 // this should use streaming too 
     virtual RequestStatus initialize_job(
@@ -396,7 +396,7 @@ public: //FIXME: this API will need to change, right now all this is synchronous
     virtual RequestStatus start_decryption(std::span<const uint8_t> ciphertext) = 0;
     virtual RequestStatus fetch_decrypted(std::span<uint8_t> out) = 0;
 
-    virtual ~DataHost() = default;
+    virtual ~DataHostProxy() = default;
 };
 
 
@@ -425,12 +425,12 @@ constexpr size_t POLL_DECRYPTION_MAX_TRIES = 10;
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
-    std::vector<std::unique_ptr<DataHost>> data_hosts_;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts_;
     Paillier::HomomorphicEvaluator evaluator_;
 
 public:
     CoordinatorManager(
-        std::vector<std::unique_ptr<DataHost>>&& data_hosts,
+        std::vector<std::unique_ptr<DataHostProxy>>&& data_hosts,
         const Paillier::PublicKey& pub_key
     ) : data_hosts_(std::move(data_hosts)), evaluator_(pub_key) {}
 
@@ -606,6 +606,12 @@ private:
     ModelUpdate local_update_scratch_;
 
 public:
+    enum class JobStatus {
+        READY,
+        IN_PROGRESS,
+        DONE
+    };
+
     DataHostManager(const Paillier::KeyPair& keypair)
     : encryptor_(keypair.pub_key), decryptor_(keypair) {};
 
@@ -726,14 +732,16 @@ public:
 
 // MOCKING
 //
-class DataHostLocalEmulator : public DataHost {
+class DataHostLocalEmulator : public DataHostProxy {
 private:
-    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
+    using Manager = DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>;
+
+    std::unique_ptr<Manager> host_manager_;
     std::string data_filepath_;
 
 public:
     DataHostLocalEmulator(
-        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
+        std::unique_ptr<Manager>&& host_manager,
         std::string_view data_filepath
     ) 
     : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
