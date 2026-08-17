@@ -559,30 +559,6 @@ public:
 
 // DATA HOST EXECUTABLE
 //
-constexpr size_t DEFAULT_BIN_READER_BUFFER_SIZE = 64 * 1024 * 1024; // desired size of buffer in num of bytes 
-
-
-class BinFileDatasetProvider { 
-private:
-    size_t vec_dim_;
-
-    std::string filepath_;
-    std::ifstream file_;
-    std::vector<float> buffer_;
-
-    size_t current_vec_idx_ = 0;
-    size_t current_vec_count_ = 0;
-    
-    bool load_next_chunk();
-
-public:
-    BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b = DEFAULT_BIN_READER_BUFFER_SIZE);
-
-    std::optional<std::span<const float>> next_vec();
-
-    void reset();
-};
-
 
 enum class WorkerStatus {
     READY,
@@ -794,38 +770,6 @@ public:
         task_status_ = WorkerStatus::READY;
         return std::variant<WorkerStatus, std::vector<uint8_t>>(local_plain_buffer_);
     }
-};
-
-
-
-// MOCKING
-//
-class DataHostLocalEmulator : public DataHostProxy {
-private:
-    using Manager = DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>;
-
-    std::unique_ptr<Manager> host_manager_;
-    std::string data_filepath_;
-
-public:
-    DataHostLocalEmulator(
-        std::unique_ptr<Manager>&& host_manager,
-        std::string_view data_filepath
-    ) 
-    : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
-
-    RequestStatus initialize_job(
-        size_t x_dim, size_t y_dim, size_t vec_dim,
-        size_t num_aggregations, 
-        const std::vector<QuantizationInfo>& feature_quant_infos,
-        const QuantizationInfo& counts_quant_inf
-    ) override;
-
-    RequestStatus start_epoch(std::span<const float> model, float nbhd_radius) override;   
-    RequestStatus fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
-
-    RequestStatus start_decryption(std::span<const uint8_t> ciphertext) override;
-    RequestStatus fetch_decrypted(std::span<uint8_t> out) override;
 };
 
 #endif

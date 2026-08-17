@@ -1,10 +1,12 @@
 add_executable(pailliersom 
     src/main.cpp
     src/https_networking.cpp
+    src/io.cpp
 )
 
 target_link_libraries(pailliersom PRIVATE paillier)
 target_link_libraries(pailliersom PRIVATE som)
+target_link_libraries(pailliersom PRIVATE io)
 
 include(FetchContent)
 

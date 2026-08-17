@@ -1,0 +1,53 @@
+#include "io.h"
+
+#include <fstream>
+
+std::ifstream file::open_read(std::string_view filepath) {
+    std::ifstream in_file;
+    in_file.open(std::string(filepath));
+
+    if (!in_file.is_open()) 
+        throw std::runtime_error("Failed to open file \"" + std::string(filepath) + "\" for reading");
+    
+    return in_file;
+}
+std::ofstream file::open_write(std::string_view filepath) {
+    std::ofstream out_file;
+    out_file.open(std::string(filepath));
+
+    if (!out_file.is_open()) 
+        throw std::runtime_error("Failed to open file \"" + std::string(filepath) + "\" for writing");
+    
+    return out_file;
+}
+
+Paillier::PublicKey file::load_paillier_pub_key(std::string_view filename) {
+    auto stream = file::open_read(filename);
+    json j = json::parse(stream);
+
+    auto modulus = j["modulus"].get<array_t<uint8_t, Paillier::plain_bytes>>();
+    auto modulus_squared = j["modulus_squared"].get<array_t<uint8_t, Paillier::cipher_bytes>>();
+    auto generator = j["generator"].get<array_t<uint8_t, Paillier::plain_bytes>>();
+
+    return Paillier::PublicKey { .modulus = std::move(modulus), .modulus_squared = std::move(modulus_squared), .generator = std::move(generator) };
+}
+Paillier::PrivateKey file::load_paillier_priv_key(std::string_view filename) {
+    auto stream = file::open_read(filename);
+    json j = json::parse(stream);
+
+    auto lcm = j["lcm"].get<array_t<uint8_t, Paillier::plain_bytes>>();
+    auto mul_inv = j["mul_inv"].get<array_t<uint8_t, Paillier::plain_bytes>>();
+
+    return Paillier::PrivateKey { .lcm = std::move(lcm), .mul_inv = std::move(mul_inv) };
+}
+
+void file::store_paillier_pub_key(std::string_view filename, const Paillier::PublicKey& key) {
+    auto stream = file::open_write(filename);
+    json j = key;
+    stream << j.dump();
+}
+void file::store_paillier_priv_key(std::string_view filename, const Paillier::PrivateKey& key) {
+    auto stream = file::open_write(filename);
+    json j = key;
+    stream << j.dump();
+}

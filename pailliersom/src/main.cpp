@@ -1,6 +1,7 @@
 #include "som/federated_som.h"
 
 #include "https_networking.h"
+#include "io.h"
 
 #include <iostream>
 #include <vector>
@@ -20,7 +21,12 @@ void temp_export_csv(const std::string& filepath, MatrixView<float> model) {
 }
 
 int main() {
-    auto keypair = Paillier::generate_keypair();
+    // auto keypair = Paillier::generate_keypair();
+    // file::store_paillier_priv_key("aux/priv_key.txt", keypair.priv_key);
+    // file::store_paillier_pub_key("aux/pub_key.txt", keypair.pub_key);
+
+    auto pub_key = file::load_paillier_pub_key("aux/pub_key.txt");
+    auto priv_key = file::load_paillier_priv_key("aux/priv_key.txt");
 
     size_t x_dim = 10;
     size_t y_dim = 10;

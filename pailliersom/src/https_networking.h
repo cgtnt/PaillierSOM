@@ -2,6 +2,7 @@
 #define HTTPS_NETWORKING_H_
 
 #include "som/federated_som.h"
+#include "io/io_utils.h"
 
 #include "httplib.h"
 #include "nlohmann/json.hpp"

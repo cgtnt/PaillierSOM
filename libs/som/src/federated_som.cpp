@@ -101,62 +101,6 @@ float EuclideanDistance::calculate(std::span<const float> a, std::span<const flo
     return std::sqrt(dist_sqr);
 }
 
-BinFileDatasetProvider::BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b) 
-: vec_dim_(vec_dim), filepath_(std::string(filepath)), file_(filepath_, std::ios::binary) {
-    if (!file_.is_open()) 
-        throw std::runtime_error("Failed to open file \"" + filepath_ + "\"");
-    
-    size_t vecs_per_chunk = buffer_size_b / (vec_dim_ * sizeof(float));
-    buffer_.resize(vecs_per_chunk * vec_dim_);
-
-    load_next_chunk();
-}
-
-bool BinFileDatasetProvider::load_next_chunk() {
-    if (file_.eof()) 
-        return false;
-
-    file_.read(reinterpret_cast<char*>(buffer_.data()), buffer_.size() * sizeof(float));
-    
-    size_t extracted_bytes = file_.gcount();
-
-    if (extracted_bytes == 0)
-        return false;
-
-    if (extracted_bytes % sizeof(float) != 0)
-        throw std::runtime_error("File \"" + filepath_ + "\" contains an invalid number of bytes (not divisble by size of \"float\")");
-
-    size_t extracted_floats =  extracted_bytes / sizeof(float);
-    
-    if (extracted_floats % vec_dim_ != 0)
-        throw std::runtime_error("File \"" + filepath_ + "\" contains an invalid number of floats (not divisble by dimension of data vectors)");
-
-    size_t extracted_vectors = extracted_floats / vec_dim_;
-
-    current_vec_idx_ = 0;
-    current_vec_count_ = extracted_vectors;
-
-    return true;
-}
-
-std::optional<std::span<const float>> BinFileDatasetProvider::next_vec() {
-    if (current_vec_idx_ >= current_vec_count_)
-        if (!load_next_chunk())
-            return std::nullopt;
-
-    size_t offset = current_vec_idx_++ * vec_dim_;   
-    return std::span<const float>(&buffer_[offset], vec_dim_);
-}
-
-void BinFileDatasetProvider::reset() {
-    file_.clear();
-    file_.seekg(0, std::ios::beg);
-
-    if (!load_next_chunk())
-        throw std::runtime_error("Cannot reset. Failed to load data chunk from \"" + filepath_ + "\"");
-}
-
-
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos) {
     std::random_device rd;
     std::mt19937 engine(rd());
@@ -322,56 +266,4 @@ uint64_t PaillierBitUnpacker::unpack_next(size_t num_bits) {
     }
 
     return value;
-}
-
-
-// MOCKING
-//
-RequestStatus DataHostLocalEmulator::initialize_job(
-    size_t x_dim, size_t y_dim, size_t vec_dim,
-    size_t num_aggregations, 
-    const std::vector<QuantizationInfo>& feature_quant_infos,
-    const QuantizationInfo& counts_quant_info
-) {
-    host_manager_->initialize_job(
-        x_dim, y_dim, vec_dim,
-        num_aggregations,
-        feature_quant_infos,
-        counts_quant_info, 
-        std::make_unique<BinFileDatasetProvider>(vec_dim, data_filepath_)
-    );
-
-    return RequestStatus::SUCCESS;
-}
-
-RequestStatus DataHostLocalEmulator::start_epoch(std::span<const float> model, float nbhd_radius) {
-   // in a real datahost impl here the mdoel would be serialized and sent over network
-    // the receiving network handler would then deserialie it into std::span<const float> and pass to DataHostManager 
-    host_manager_->start_epoch<EuclideanSquaredDistance>(model, nbhd_radius);   
-    return RequestStatus::SUCCESS;
-}
-
-RequestStatus DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
-    auto updates = std::get<std::vector<uint8_t>>(host_manager_->get_enc_updates());
-
-    for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
-        std::span<uint8_t, Paillier::cipher_bytes> block(
-            &updates[block_idx * Paillier::cipher_bytes],
-            Paillier::cipher_bytes
-        );
-        accumulator.add_block(block_idx, block, evaluator);
-    }
-
-    return RequestStatus::SUCCESS;
-}
-
-RequestStatus DataHostLocalEmulator::start_decryption(std::span<const uint8_t> ciphertext) {
-    host_manager_->start_decryption(ciphertext);
-    return RequestStatus::SUCCESS;
-}
-
-RequestStatus DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
-    auto plain = std::get<std::vector<uint8_t>>(host_manager_->get_decrypted());
-    std::memcpy(out.data(), plain.data(), plain.size());
-    return RequestStatus::SUCCESS;
 }
