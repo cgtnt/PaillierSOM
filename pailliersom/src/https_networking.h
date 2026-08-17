@@ -2,11 +2,13 @@
 #define HTTPS_NETWORKING_H_
 
 #include "som/federated_som.h"
-#include "httplib.h"
 
-constexpr char JOB_ROUTE[] = "job";
-constexpr char EPOCH_ROUTE[] = "epoch";
-constexpr char DECRYPTION_ROUTE[] = "decrypt";
+#include "httplib.h"
+#include "nlohmann/json.hpp"
+
+constexpr char JOB_ROUTE[] = "/job";
+constexpr char EPOCH_ROUTE[] = "/epoch";
+constexpr char DECRYPTION_ROUTE[] = "/decrypt";
 
 constexpr size_t RETRY_NET_ERR_DELAY_MS = 500;
 constexpr size_t RETRY_NET_ERR_MAX_TRIES = 3;
@@ -16,11 +18,25 @@ constexpr char BINARY_JSON_CONTENT_TYPE[] = "application/cbor";
 constexpr char DATAHOST_DEFAULT_HOST[] = "0.0.0.0";
 constexpr int DATAHOST_DEFAULT_PORT = 8443;
 
+
+using json = nlohmann::json;
+
+// for serialization/deserialization
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(QuantizationInfo, offset, scale, feature_info, num_hosts);
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FeatureInfo, min_value, max_value, bits_precision);
+NLOHMANN_JSON_SERIALIZE_ENUM(WorkerStatus, {
+    { WorkerStatus::BUSY, "busy" },
+    { WorkerStatus::DONE, "done" },
+    { WorkerStatus::READY, "ready" },
+})
+
+
 class HTTPSDataHostProxy : public DataHostProxy {
 private:
     httplib::Client client_;
 
-    std::pair<RequestStatus, std::string> post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
+    std::pair<RequestStatus, json> get_cbor_with_retry(const std::string& route, const httplib::Headers& headers);
+    std::pair<RequestStatus, json> post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
 
 public:
     HTTPSDataHostProxy(std::string_view scheme_host_port, std::string_view client_cert_path, std::string_view client_key_path);
@@ -47,6 +63,12 @@ private:
     httplib::SSLServer server_;
     Manager manager_;
     std::string data_filepath_;
+
+    void register_get_routes();
+    void register_post_routes();
+
+    void post_routes_respond(WorkerStatus prev_status, httplib::Response& res);
+    void get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, const char* success_key, httplib::Response& res);
 
 public:
     HTTPSDataHost(

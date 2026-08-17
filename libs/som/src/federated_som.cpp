@@ -192,17 +192,6 @@ RequestStatus request_util::retry(std::function<RequestStatus()> f, std::chrono:
     return res;
 }
 
-RequestStatus request_util::translate_http_code(size_t code) {
-    switch (code) {
-        case 409:
-            return RequestStatus::FAILED_IN_PROGRESS;
-        case 200:
-            return RequestStatus::SUCCESS;
-        default:
-            throw std::runtime_error(std::format("Request failed with unexpected HTTP code: {}", code));
-    }
-}
-
 uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInfo& quant_info) {
     float scaled = std::round(value / quant_info.scale + quant_info.offset);
 
@@ -363,7 +352,7 @@ RequestStatus DataHostLocalEmulator::start_epoch(std::span<const float> model, f
 }
 
 RequestStatus DataHostLocalEmulator::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
-    auto updates = *(host_manager_->get_enc_updates());
+    auto updates = std::get<std::vector<uint8_t>>(host_manager_->get_enc_updates());
 
     for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
         std::span<uint8_t, Paillier::cipher_bytes> block(
@@ -382,7 +371,7 @@ RequestStatus DataHostLocalEmulator::start_decryption(std::span<const uint8_t> c
 }
 
 RequestStatus DataHostLocalEmulator::fetch_decrypted(std::span<uint8_t> out) {
-    auto plain = *(host_manager_->get_decrypted());
+    auto plain = std::get<std::vector<uint8_t>>(host_manager_->get_decrypted());
     std::memcpy(out.data(), plain.data(), plain.size());
     return RequestStatus::SUCCESS;
 }

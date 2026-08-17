@@ -1,25 +1,52 @@
 #include "https_networking.h"
 
-#include "nlohmann/json.hpp"
-
-
-using json = nlohmann::json;
-
-// for serialization/deserialization
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(QuantizationInfo, offset, scale, feature_info, num_hosts);
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FeatureInfo, min_value, max_value, bits_precision);
-
 // HTTPSDataHostProxy
 //
-
 HTTPSDataHostProxy::HTTPSDataHostProxy(std::string_view host_port, std::string_view client_cert_path, std::string_view client_key_path)
 : client_(std::string(host_port), std::string(client_cert_path), std::string(client_key_path)) {
      // TODO: any client settings here
     client_.set_keep_alive(true);
 };
 
-std::pair<RequestStatus, std::string> HTTPSDataHostProxy::post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers) {
-    std::string res_body;
+std::pair<RequestStatus, json> HTTPSDataHostProxy::get_cbor_with_retry(const std::string& route, const httplib::Headers& headers) {
+    json res_json;
+
+    RequestStatus status = request_util::retry(
+        [&](){
+            auto res = client_.Get(
+                route,
+                headers
+            );
+
+            if (res) {
+                if (res->status == 200) {
+                    return RequestStatus::SUCCESS;
+                } else if (res->status == 400) {
+                    res_json = json::from_cbor(res->body);
+
+                    switch (res_json["worker_status"].get<WorkerStatus>()) {
+                        case WorkerStatus::READY:
+                            return RequestStatus::FAILED_NOT_RUNNING;
+                        case WorkerStatus::BUSY:
+                            return RequestStatus::FAILED_IN_PROGRESS;
+                        default:
+                            throw std::runtime_error(std::format("POST {} - Unahandled worker_status: {}", route, res_json["worker_status"].get<std::string>()));
+                    };
+                } else {
+                    throw std::runtime_error(std::format("POST {} - Unahandled status code: {}", route, res->status));
+                }
+            } else 
+                throw std::runtime_error(std::format("POST {} - Network error: {}", route, httplib::to_string(res.error())));
+        },
+        std::chrono::milliseconds(RETRY_NET_ERR_DELAY_MS),
+        RETRY_NET_ERR_MAX_TRIES
+    );
+
+    return std::pair<RequestStatus, json>(status, std::move(res_json));
+}
+
+std::pair<RequestStatus, json> HTTPSDataHostProxy::post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers) {
+    json res_json;
 
     RequestStatus status = request_util::retry(
         [&](){
@@ -32,8 +59,21 @@ std::pair<RequestStatus, std::string> HTTPSDataHostProxy::post_cbor_with_retry(c
             );
 
             if (res) {
-                res_body = res->body;
-                return request_util::translate_http_code(res->status);
+                if (res->status == 200) {
+                    return RequestStatus::SUCCESS;
+                } else if (res->status == 400) {
+                    res_json = json::from_cbor(res->body);
+
+                    switch (res_json["worker_status"].get<WorkerStatus>()) {
+                        case WorkerStatus::DONE:
+                        case WorkerStatus::BUSY:
+                            return RequestStatus::FAILED_IN_PROGRESS;
+                        default:
+                            throw std::runtime_error(std::format("POST {} - Unahandled worker_status: {}", route, res_json["worker_status"].get<std::string>()));
+                    };
+                } else {
+                    throw std::runtime_error(std::format("POST {} - Unahandled status code: {}", route, res->status));
+                }
             } else 
                 throw std::runtime_error(std::format("POST {} - Network error: {}", route, httplib::to_string(res.error())));
         },
@@ -41,7 +81,7 @@ std::pair<RequestStatus, std::string> HTTPSDataHostProxy::post_cbor_with_retry(c
         RETRY_NET_ERR_MAX_TRIES
     );
 
-    return std::pair<RequestStatus, std::string>(status, std::move(res_body));
+    return std::pair<RequestStatus, json>(status, std::move(res_json));
 }
 
 RequestStatus HTTPSDataHostProxy::initialize_job(
@@ -66,8 +106,7 @@ RequestStatus HTTPSDataHostProxy::initialize_job(
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    std::string route = std::string("/") + JOB_ROUTE;
-    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(JOB_ROUTE, serialized, httplib::Headers{});
     return status;
 }
 
@@ -81,13 +120,27 @@ RequestStatus HTTPSDataHostProxy::start_epoch(std::span<const float> model, floa
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    std::string route = std::string("/") + EPOCH_ROUTE;
-    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(EPOCH_ROUTE, serialized, httplib::Headers{});
     return status;
 }
 
 RequestStatus HTTPSDataHostProxy::fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) {
- 
+    auto&& [status, res] = get_cbor_with_retry(EPOCH_ROUTE, httplib::Headers{});
+
+    if (status != RequestStatus::SUCCESS)
+        return status;
+    
+    auto&& updates = res["enc_blocks"].get<std::vector<uint8_t>>();
+
+    for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
+        std::span<uint8_t, Paillier::cipher_bytes> block(
+            &updates[block_idx * Paillier::cipher_bytes],
+            Paillier::cipher_bytes
+        );
+        accumulator.add_block(block_idx, block, evaluator);
+    }
+
+    return RequestStatus::SUCCESS;
 }
 
 RequestStatus HTTPSDataHostProxy::start_decryption(std::span<const uint8_t> ciphertext) {
@@ -99,13 +152,20 @@ RequestStatus HTTPSDataHostProxy::start_decryption(std::span<const uint8_t> ciph
     std::vector<std::uint8_t> serialized = json::to_cbor(obj);
 
     // send over network
-    std::string route = std::string("/") + DECRYPTION_ROUTE;
-    auto&& [status, _] = post_cbor_with_retry(route, serialized, httplib::Headers{});
+    auto&& [status, _] = post_cbor_with_retry(DECRYPTION_ROUTE, serialized, httplib::Headers{});
     return status;
 }
 
 RequestStatus HTTPSDataHostProxy::fetch_decrypted(std::span<uint8_t> out) {
+    auto&& [status, res] = get_cbor_with_retry(DECRYPTION_ROUTE, httplib::Headers{});
 
+    if (status != RequestStatus::SUCCESS)
+        return status;
+    
+    auto&& plain = res["plain_blocks"].get<std::vector<uint8_t>>();
+    std::memcpy(out.data(), plain.data(), plain.size());
+
+    return RequestStatus::SUCCESS;
 }
 
 
@@ -122,9 +182,93 @@ HTTPSDataHost::HTTPSDataHost(
      // TODO: any server configuratin
 };
 
-void HTTPSDataHost::listen(std::string_view host, int port) {
-    
-    // TODO: register get, post route handlers here 
+void HTTPSDataHost::post_routes_respond(WorkerStatus prev_status, httplib::Response& res) {
+    if (prev_status == WorkerStatus::READY) {
+        res.status = 200;
+    } else {
+        res.status = 400;
+        
+        json res_body;
+        res_body["worker_status"] = prev_status;
+        auto serialized = json::to_cbor(res_body);
 
+        res.set_content(reinterpret_cast<char*>(serialized.data()), BINARY_JSON_CONTENT_TYPE);
+    }
+}
+
+void HTTPSDataHost::get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, const char* success_key, httplib::Response& res) {
+    json res_body;
+
+    if (std::holds_alternative<WorkerStatus>(variant)) {
+        res.status = 400;
+        res_body["worker_status"] = std::get<WorkerStatus>(variant);
+    } else {
+        res.status = 200;           
+        res_body[success_key] = std::get<std::vector<uint8_t>>(variant);
+    }
+
+    auto serialized = json::to_cbor(res_body);
+    res.set_content(reinterpret_cast<char*>(serialized.data()), BINARY_JSON_CONTENT_TYPE);
+}
+
+void HTTPSDataHost::register_get_routes() {
+    server_.Get(EPOCH_ROUTE, [&](const auto& _, auto& res) {
+        auto result = manager_.get_enc_updates();
+        get_routes_respond(result, "enc_blocks", res);
+    });
+
+    server_.Get(DECRYPTION_ROUTE, [&](const auto& _, auto& res) {
+        auto result = manager_.get_decrypted();
+        get_routes_respond(result, "plain_blocks", res);
+    });
+}
+
+void HTTPSDataHost::register_post_routes() {
+    server_.Post(JOB_ROUTE, [&](const auto& req, auto& res) {
+        json req_body = json::from_cbor(req.body);
+
+        // FIXME: validate inputs from request body
+        manager_.initialize_job(
+            req_body["x_dim"].get<size_t>(),
+            req_body["y_dim"].get<size_t>(),
+            req_body["vec_dim"].get<size_t>(),
+            req_body["num_aggregations"].get<size_t>(),
+            req_body["feature_quant_infos"].get<std::vector<QuantizationInfo>>(), 
+            req_body["counts_quant_info"].get<QuantizationInfo>(),
+            std::make_unique<BinFileDatasetProvider>(
+                req_body["vec_dim"].get<size_t>(),
+                data_filepath_
+            )
+        );
+        
+        // TODO: error handling? if init fails 
+        res.status = 200;
+    });
+
+    server_.Post(EPOCH_ROUTE, [&](const auto& req, auto& res) {
+        json req_body = json::from_cbor(req.body);
+
+        // FIXME: validate inputs from request body
+        WorkerStatus prev_status = manager_.start_epoch<EuclideanSquaredDistance>(
+            req_body["model"].get<std::vector<float>>(),
+            req_body["nbhd_radius"].get<float>()
+        );
+        post_routes_respond(prev_status, res);
+    });
+
+    server_.Post(DECRYPTION_ROUTE, [&](const auto& req, auto& res) {
+        json req_body = json::from_cbor(req.body);
+
+        // FIXME: validate inputs from request body
+        WorkerStatus prev_status = manager_.start_decryption(
+            req_body["ciphertext"].get<std::vector<uint8_t>>()
+        );
+        post_routes_respond(prev_status, res);
+    });
+}
+
+void HTTPSDataHost::listen(std::string_view host, int port) {
+    register_get_routes();   
+    register_post_routes();
     server_.listen(std::string(host), port);
 }

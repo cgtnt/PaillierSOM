@@ -18,6 +18,7 @@
 #include <condition_variable>
 #include <thread>
 #include <iostream>
+#include <variant>
 
 constexpr size_t PAILLIER_KEY_BITS = 4096;
 using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
@@ -380,7 +381,8 @@ public:
 // LOGICAL request status, NOT NETWORK REQUEST!
 enum class RequestStatus {
     SUCCESS,
-    FAILED_IN_PROGRESS
+    FAILED_IN_PROGRESS,
+    FAILED_NOT_RUNNING
 };
 
 
@@ -414,8 +416,6 @@ namespace request_util {
         size_t max_tries = std::numeric_limits<size_t>::max(),
         std::function<bool(RequestStatus)> success_condition = [](RequestStatus rs) { return rs == RequestStatus::SUCCESS; }
     );
-
-    RequestStatus translate_http_code(size_t code);
 };
 
 
@@ -504,6 +504,8 @@ public:
                             case RequestStatus::FAILED_IN_PROGRESS:
                                 all_done = RequestStatus::FAILED_IN_PROGRESS;       
                                 break;
+                            case RequestStatus::FAILED_NOT_RUNNING:
+                                throw std::runtime_error("Failed to fetch updates, epoch training is not running on at least one host!");
                             default:
                                 throw std::invalid_argument("Unhandled RequestStatus");
                         }
@@ -582,18 +584,16 @@ public:
 };
 
 
+enum class WorkerStatus {
+    READY,
+    BUSY,
+    DONE
+};
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
 // api of this will also need to change - stream enc blocks instead of storing whole
 // need thread safety if this will be used by async network controller
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
-public:
-    enum class WorkerStatus {
-        READY,
-        BUSY,
-        DONE
-    };
-
 private:
     Paillier::Encryptor encryptor_;
     Paillier::Decryptor decryptor_;
@@ -750,14 +750,15 @@ public:
         return WorkerStatus::READY;
     }
 
-    std::optional<std::vector<uint8_t>> get_enc_updates() {
+    // FIXME: need to keep track of which job is done - decryption or epoch? even though only one can be running at a time and user should keep track
+    std::variant<WorkerStatus, std::vector<uint8_t>> get_enc_updates() {
         std::lock_guard<std::mutex> lk(mtx_);
 
         if (task_status_ != WorkerStatus::DONE)
-            return std::nullopt;
+            return std::variant<WorkerStatus, std::vector<uint8_t>>(task_status_);
 
         task_status_ = WorkerStatus::READY;
-        return std::optional<std::vector<uint8_t>>(local_enc_buffer_);
+        return std::variant<WorkerStatus, std::vector<uint8_t>>(local_enc_buffer_);
     }
 
     WorkerStatus start_decryption(std::span<const uint8_t> ciphertext) {
@@ -783,14 +784,15 @@ public:
         return WorkerStatus::READY;
     }
 
-    std::optional<std::vector<uint8_t>> get_decrypted() {
+    // FIXME: need to keep track of which job is done - decryption or epoch? even though only one can be running at a time and user should keep track
+    std::variant<WorkerStatus, std::vector<uint8_t>> get_decrypted() {
         std::lock_guard<std::mutex> lk(mtx_);
 
         if (task_status_ != WorkerStatus::DONE)
-            return std::nullopt;
+            return std::variant<WorkerStatus, std::vector<uint8_t>>(task_status_);
 
         task_status_ = WorkerStatus::READY;
-        return std::optional<std::vector<uint8_t>>(local_plain_buffer_);
+        return std::variant<WorkerStatus, std::vector<uint8_t>>(local_plain_buffer_);
     }
 };
 
