@@ -4,10 +4,6 @@ add_executable(pailliersom
     src/io.cpp
 )
 
-target_link_libraries(pailliersom PRIVATE paillier)
-target_link_libraries(pailliersom PRIVATE som)
-target_link_libraries(pailliersom PRIVATE io)
-
 include(FetchContent)
 
 FetchContent_Declare(
@@ -15,9 +11,6 @@ FetchContent_Declare(
     URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
 )
 FetchContent_MakeAvailable(json)
-
-target_link_libraries(pailliersom PRIVATE nlohmann_json::nlohmann_json)
-
 
 find_package(OpenSSL REQUIRED)
     
@@ -30,4 +23,39 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(httplib)
 
-target_link_libraries(pailliersom PRIVATE httplib::httplib)
+target_link_libraries(pailliersom PRIVATE 
+    paillier
+    som
+    io
+    nlohmann_json::nlohmann_json
+    httplib::httplib
+)
+
+# TEMP EXECUTABLES -- REMOVE BELOW THIS LINE
+add_executable(client
+    src/temp_client_main.cpp
+    src/https_networking.cpp
+    src/io.cpp
+)
+
+target_link_libraries(client PRIVATE 
+    paillier
+    som
+    io
+    nlohmann_json::nlohmann_json
+    httplib::httplib
+)
+
+add_executable(server
+    src/temp_server_main.cpp
+    src/https_networking.cpp
+    src/io.cpp
+)
+
+target_link_libraries(server PRIVATE 
+    paillier
+    som
+    io
+    nlohmann_json::nlohmann_json
+    httplib::httplib
+)
