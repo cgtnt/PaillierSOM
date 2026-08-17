@@ -3,6 +3,7 @@
 
 #include "paillier/paillier.h"
 
+#include <iostream>
 #include <chrono>
 #include <vector>
 #include <span>
@@ -12,7 +13,6 @@
 #include <optional>
 #include <memory>
 #include <algorithm>
-#include <fstream>
 #include <functional>
 #include <mutex>
 #include <condition_variable>
@@ -484,7 +484,7 @@ public:
             for (auto&& data_host : data_hosts_)
                 data_host->start_epoch(model_data, nbhd_radius);
 
-            std::vector<bool> accumulated(false, data_hosts_.size());
+            std::vector<bool> accumulated(data_hosts_.size(), false);
 
             // receiveing trainign updates
             RequestStatus poll_updates_status = request_util::retry(
@@ -688,10 +688,10 @@ public:
             if (task_status_ != WorkerStatus::READY)
                 return task_status_;
             
-            scheduled_task_ = [&]() {
-                data_provider_->reset();
-                model_weights_.assign(model_weights.begin(), model_weights.end());
+            data_provider_->reset();
+            model_weights_.assign(model_weights.begin(), model_weights.end());
 
+            scheduled_task_ = [&]() {
                 MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
                 MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
@@ -743,11 +743,13 @@ public:
 
             if (task_status_ != WorkerStatus::READY)
                 return task_status_;
+
+            local_enc_buffer_.assign(ciphertext.begin(), ciphertext.end());
             
             scheduled_task_ = [&]() {
                 for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
                     std::span<const uint8_t, Paillier::cipher_bytes> block(
-                        &ciphertext[block_idx * Paillier::cipher_bytes],
+                        &local_enc_buffer_[block_idx * Paillier::cipher_bytes],
                         Paillier::cipher_bytes
                     );
                     auto plain_block = decryptor_.decrypt(block);

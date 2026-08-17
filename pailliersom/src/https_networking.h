@@ -74,7 +74,7 @@ private:
     void register_post_routes();
 
     void post_routes_respond(WorkerStatus prev_status, httplib::Response& res);
-    void get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, const char* success_key, httplib::Response& res);
+    void get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, std::string_view success_key, httplib::Response& res);
 
 public:
     HTTPSDataHost(

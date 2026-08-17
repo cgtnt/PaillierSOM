@@ -11,7 +11,7 @@ int main() {
 
     Paillier::KeyPair keypair{ .pub_key = std::move(pub_key), .priv_key = std::move(priv_key) };
 
-    std::string data_path = "data/rgb_10k.bin";
+    std::string data_path = "/home/cgtnt/src/cuni/pailliersom/test/data/rgb_10k.bin";
 
     HTTPSDataHost host(
         "/home/cgtnt/src/cuni/pailliersom/aux/server-cert.pem",

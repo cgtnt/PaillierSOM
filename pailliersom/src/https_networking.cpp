@@ -13,6 +13,9 @@ HTTPSDataHostProxy::HTTPSDataHostProxy(
 
     client_.set_ca_cert_path(std::string(server_cert_path)); // trust the server's self signed cert as a CA cert
     client_.set_keep_alive(true);
+    client_.set_logger([](const auto &req, const auto &res) {
+        std::cout << req.method << " " << req.path << " " << res.status << std::endl;
+    });
 };
 
 std::pair<RequestStatus, json> HTTPSDataHostProxy::get_cbor_with_retry(const std::string& route, const httplib::Headers& headers) {
@@ -26,11 +29,11 @@ std::pair<RequestStatus, json> HTTPSDataHostProxy::get_cbor_with_retry(const std
             );
 
             if (res) {
+                res_json = json::from_cbor(res->body);
+
                 if (res->status == 200) {
                     return RequestStatus::SUCCESS;
                 } else if (res->status == 400) {
-                    res_json = json::from_cbor(res->body);
-
                     switch (res_json["worker_status"].get<WorkerStatus>()) {
                         case WorkerStatus::READY:
                             return RequestStatus::FAILED_NOT_RUNNING;
@@ -137,10 +140,10 @@ RequestStatus HTTPSDataHostProxy::fetch_and_accumulate_updates(EncryptedUpdateAc
     if (status != RequestStatus::SUCCESS)
         return status;
     
-    auto&& updates = res["enc_blocks"].get<std::vector<uint8_t>>();
+    auto updates = res["enc_blocks"].get<std::vector<uint8_t>>();
 
     for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
-        std::span<uint8_t, Paillier::cipher_bytes> block(
+        std::span<const uint8_t, Paillier::cipher_bytes> block(
             &updates[block_idx * Paillier::cipher_bytes],
             Paillier::cipher_bytes
         );
@@ -169,7 +172,7 @@ RequestStatus HTTPSDataHostProxy::fetch_decrypted(std::span<uint8_t> out) {
     if (status != RequestStatus::SUCCESS)
         return status;
     
-    auto&& plain = res["plain_blocks"].get<std::vector<uint8_t>>();
+    auto plain = res["plain_blocks"].get<std::vector<uint8_t>>();
     std::memcpy(out.data(), plain.data(), plain.size());
 
     return RequestStatus::SUCCESS;
@@ -188,6 +191,21 @@ HTTPSDataHost::HTTPSDataHost(
 ) : server_(server_cert_path.data(), server_key_path.data(), client_cert_path.data()), manager_(paillier_keypair), data_filepath_(data_filepath) {
     if (!server_.is_valid())
         throw std::runtime_error("HTTPSDataHost HTTPS server is not valid!");
+
+    server_.set_logger([](const auto &req, const auto &res) {
+        std::cout << req.method << " " << req.path << " " << res.status << std::endl;
+    });
+
+    server_.set_exception_handler([](const auto& req, auto& res, std::exception_ptr ep){
+        res.status = 500;
+
+        try {
+            if (ep)
+                std::rethrow_exception(ep);
+        } catch (const std::exception& e) {
+            std::cout << "Route handler threw exception: '" << e.what() << "'" << std::endl;
+        }
+    });
 };
 
 void HTTPSDataHost::post_routes_respond(WorkerStatus prev_status, httplib::Response& res) {
@@ -200,11 +218,15 @@ void HTTPSDataHost::post_routes_respond(WorkerStatus prev_status, httplib::Respo
         res_body["worker_status"] = prev_status;
         auto serialized = json::to_cbor(res_body);
 
-        res.set_content(reinterpret_cast<char*>(serialized.data()), BINARY_JSON_CONTENT_TYPE);
+        res.set_content(
+            reinterpret_cast<char*>(serialized.data()),
+            serialized.size(),
+            BINARY_JSON_CONTENT_TYPE
+        );
     }
 }
 
-void HTTPSDataHost::get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, const char* success_key, httplib::Response& res) {
+void HTTPSDataHost::get_routes_respond(std::variant<WorkerStatus, std::vector<uint8_t>> variant, std::string_view success_key, httplib::Response& res) {
     json res_body;
 
     if (std::holds_alternative<WorkerStatus>(variant)) {
@@ -212,11 +234,15 @@ void HTTPSDataHost::get_routes_respond(std::variant<WorkerStatus, std::vector<ui
         res_body["worker_status"] = std::get<WorkerStatus>(variant);
     } else {
         res.status = 200;           
-        res_body[success_key] = std::get<std::vector<uint8_t>>(variant);
+        res_body[std::string(success_key)] = std::get<std::vector<uint8_t>>(variant);
     }
 
     auto serialized = json::to_cbor(res_body);
-    res.set_content(reinterpret_cast<char*>(serialized.data()), BINARY_JSON_CONTENT_TYPE);
+    res.set_content(
+        reinterpret_cast<char*>(serialized.data()),
+        serialized.size(),
+        BINARY_JSON_CONTENT_TYPE
+    );
 }
 
 void HTTPSDataHost::register_get_routes() {
@@ -235,20 +261,25 @@ void HTTPSDataHost::register_post_routes() {
     server_.Post(JOB_ROUTE, [&](const auto& req, auto& res) {
         json req_body = json::from_cbor(req.body);
 
+        auto x_dim = req_body["x_dim"].get<size_t>();
+        auto y_dim = req_body["y_dim"].get<size_t>();
+        auto vec_dim = req_body["vec_dim"].get<size_t>();
+        auto num_aggregations = req_body["num_aggregations"].get<size_t>();
+        auto feature_quant_infos = req_body["feature_quant_infos"].get<std::vector<QuantizationInfo>>(); 
+        auto counts_quant_info = req_body["counts_quant_info"].get<QuantizationInfo>();
+        
         // FIXME: validate inputs from request body
         manager_.initialize_job(
-            req_body["x_dim"].get<size_t>(),
-            req_body["y_dim"].get<size_t>(),
-            req_body["vec_dim"].get<size_t>(),
-            req_body["num_aggregations"].get<size_t>(),
-            req_body["feature_quant_infos"].get<std::vector<QuantizationInfo>>(), 
-            req_body["counts_quant_info"].get<QuantizationInfo>(),
+            x_dim, y_dim, vec_dim,
+            num_aggregations,
+            feature_quant_infos,
+            counts_quant_info,
             std::make_unique<BinFileDatasetProvider>(
-                req_body["vec_dim"].get<size_t>(),
+                vec_dim,
                 data_filepath_
             )
         );
-        
+
         // TODO: error handling? if init fails 
         res.status = 200;
     });
@@ -257,9 +288,13 @@ void HTTPSDataHost::register_post_routes() {
         json req_body = json::from_cbor(req.body);
 
         // FIXME: validate inputs from request body
+        
+        auto model = req_body["model"].get<std::vector<float>>();
+        auto nbhd_radius = req_body["nbhd_radius"].get<float>();
+
         WorkerStatus prev_status = manager_.start_epoch<EuclideanSquaredDistance>(
-            req_body["model"].get<std::vector<float>>(),
-            req_body["nbhd_radius"].get<float>()
+            model,
+            nbhd_radius
         );
         post_routes_respond(prev_status, res);
     });
@@ -267,9 +302,11 @@ void HTTPSDataHost::register_post_routes() {
     server_.Post(DECRYPTION_ROUTE, [&](const auto& req, auto& res) {
         json req_body = json::from_cbor(req.body);
 
+        auto ciphertext = req_body["ciphertext"].get<std::vector<uint8_t>>();
+
         // FIXME: validate inputs from request body
         WorkerStatus prev_status = manager_.start_decryption(
-            req_body["ciphertext"].get<std::vector<uint8_t>>()
+            ciphertext
         );
         post_routes_respond(prev_status, res);
     });
