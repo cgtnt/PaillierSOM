@@ -68,7 +68,7 @@ int main() {
     std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
     for (size_t i = 0; i < num_hosts; ++i)
         data_hosts.push_back(std::make_unique<HTTPSDataHostProxy>(
-            "https://localhost:8443", "aux/client_cert.pem", "aux/client_key.pem"
+            "https://localhost:8443", "aux/client-cert.pem", "aux/client-key.pem", "aux/server-cert.pem"
         ));
 
     CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(

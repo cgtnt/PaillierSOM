@@ -40,7 +40,12 @@ private:
     std::pair<RequestStatus, json> post_cbor_with_retry(const std::string& route, std::span<uint8_t> body, const httplib::Headers& headers);
 
 public:
-    HTTPSDataHostProxy(std::string_view scheme_host_port, std::string_view client_cert_path, std::string_view client_key_path);
+    HTTPSDataHostProxy(
+        std::string_view scheme_host_port,
+        std::string_view client_cert_path,
+        std::string_view client_key_path,
+        std::string_view server_cert_path
+    );
 
     RequestStatus initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,

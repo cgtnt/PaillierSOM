@@ -23,13 +23,18 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(httplib)
 
+target_compile_definitions(pailliersom PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
+
 target_link_libraries(pailliersom PRIVATE 
     paillier
     som
     io
     nlohmann_json::nlohmann_json
     httplib::httplib
+    OpenSSL::SSL
+    OpenSSL::Crypto
 )
+
 
 # TEMP EXECUTABLES -- REMOVE BELOW THIS LINE
 add_executable(client
@@ -38,12 +43,15 @@ add_executable(client
     src/io.cpp
 )
 
+target_compile_definitions(client PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(client PRIVATE 
     paillier
     som
     io
     nlohmann_json::nlohmann_json
     httplib::httplib
+    OpenSSL::SSL
+    OpenSSL::Crypto
 )
 
 add_executable(server
@@ -52,10 +60,13 @@ add_executable(server
     src/io.cpp
 )
 
+target_compile_definitions(server PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(server PRIVATE 
     paillier
     som
     io
     nlohmann_json::nlohmann_json
     httplib::httplib
+    OpenSSL::SSL
+    OpenSSL::Crypto
 )

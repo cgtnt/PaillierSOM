@@ -2,9 +2,16 @@
 
 // HTTPSDataHostProxy
 //
-HTTPSDataHostProxy::HTTPSDataHostProxy(std::string_view host_port, std::string_view client_cert_path, std::string_view client_key_path)
-: client_(std::string(host_port), std::string(client_cert_path), std::string(client_key_path)) {
-     // TODO: any client settings here
+HTTPSDataHostProxy::HTTPSDataHostProxy(
+    std::string_view host_port,
+    std::string_view client_cert_path,
+    std::string_view client_key_path,
+    std::string_view server_cert_path
+) : client_(std::string(host_port), std::string(client_cert_path), std::string(client_key_path)) {
+    if (!client_.is_valid())
+        throw std::runtime_error("HTTPSDataHostProxy HTTPS client is not valid!");
+
+    client_.set_ca_cert_path(std::string(server_cert_path)); // trust the server's self signed cert as a CA cert
     client_.set_keep_alive(true);
 };
 
@@ -179,7 +186,8 @@ HTTPSDataHost::HTTPSDataHost(
     const Paillier::KeyPair& paillier_keypair,
     std::string_view data_filepath    
 ) : server_(server_cert_path.data(), server_key_path.data(), client_cert_path.data()), manager_(paillier_keypair), data_filepath_(data_filepath) {
-     // TODO: any server configuratin
+    if (!server_.is_valid())
+        throw std::runtime_error("HTTPSDataHost HTTPS server is not valid!");
 };
 
 void HTTPSDataHost::post_routes_respond(WorkerStatus prev_status, httplib::Response& res) {

@@ -14,14 +14,14 @@ int main() {
     std::string data_path = "data/rgb_10k.bin";
 
     HTTPSDataHost host(
-        "aux/server_cert.pem",
-        "aux/server_key.pem",
-        "aux/client_cert.pem",
+        "/home/cgtnt/src/cuni/pailliersom/aux/server-cert.pem",
+        "/home/cgtnt/src/cuni/pailliersom/aux/server-key.pem",
+        "/home/cgtnt/src/cuni/pailliersom/aux/client-cert.pem",
         keypair,
         data_path
     );
 
-    host.listen();
+    host.listen("localhost");
 
     return 0;
 }
