@@ -86,6 +86,48 @@ private:
         }
     }
 
+    template <typename DataDistanceMetric>
+    void task_train_epoch(float nbhd_radius) {
+        MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
+        MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
+
+        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
+            model_view,
+            neuron_dists_view,
+            *data_provider_,
+            nbhd_radius,
+            local_update_scratch_,
+            local_update_buffer_
+        );
+        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
+            local_update_buffer_,
+            feature_quant_infos_,
+            counts_quant_info_,
+            padding_bits_,
+            local_plain_buffer_
+        );
+
+        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+            std::span<const uint8_t, Paillier::plain_bytes> block(
+                &local_plain_buffer_[block_idx * Paillier::plain_bytes],
+                Paillier::plain_bytes
+            );
+            auto enc_block = encryptor_.encrypt(block);
+            std::memcpy(&local_enc_buffer_[block_idx * Paillier::cipher_bytes], enc_block.data(), enc_block.size());
+        }
+    }
+
+    void task_decrypt() {
+        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+            std::span<const uint8_t, Paillier::cipher_bytes> block(
+                &local_enc_buffer_[block_idx * Paillier::cipher_bytes],
+                Paillier::cipher_bytes
+            );
+            auto plain_block = decryptor_.decrypt(block);
+            std::memcpy(&local_plain_buffer_[block_idx * Paillier::plain_bytes], plain_block.data(), plain_block.size());
+        }
+    }
+
 public:
     DataHostManager(const Paillier::KeyPair& keypair)
     : encryptor_(keypair.pub_key), decryptor_(keypair), worker_([&] { worker_thread(); }) {};
@@ -165,35 +207,7 @@ public:
             data_provider_->reset();
             model_weights_.assign(model_weights.begin(), model_weights.end());
 
-            scheduled_task_ = [&, nbhd_radius]() {
-                MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
-                MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
-
-                ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
-                    model_view,
-                    neuron_dists_view,
-                    *data_provider_,
-                    nbhd_radius,
-                    local_update_scratch_,
-                    local_update_buffer_
-                );
-                UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
-                    local_update_buffer_,
-                    feature_quant_infos_,
-                    counts_quant_info_,
-                    padding_bits_,
-                    local_plain_buffer_
-                );
-
-                for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
-                    std::span<const uint8_t, Paillier::plain_bytes> block(
-                        &local_plain_buffer_[block_idx * Paillier::plain_bytes],
-                        Paillier::plain_bytes
-                    );
-                    auto enc_block = encryptor_.encrypt(block);
-                    std::memcpy(&local_enc_buffer_[block_idx * Paillier::cipher_bytes], enc_block.data(), enc_block.size());
-                }
-            };
+            scheduled_task_ = [&, nbhd_radius]() { task_train_epoch<DataDistanceMetric>(nbhd_radius); };
         }
         schedule_cv_.notify_one();
         
@@ -223,16 +237,7 @@ public:
             task_status_ = WorkerStatus::BUSY;
             local_enc_buffer_.assign(ciphertext.begin(), ciphertext.end());
             
-            scheduled_task_ = [&]() {
-                for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
-                    std::span<const uint8_t, Paillier::cipher_bytes> block(
-                        &local_enc_buffer_[block_idx * Paillier::cipher_bytes],
-                        Paillier::cipher_bytes
-                    );
-                    auto plain_block = decryptor_.decrypt(block);
-                    std::memcpy(&local_plain_buffer_[block_idx * Paillier::plain_bytes], plain_block.data(), plain_block.size());
-                }
-            };
+            scheduled_task_ = [&]() { task_decrypt(); };
         }
         schedule_cv_.notify_one();
         

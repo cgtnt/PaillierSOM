@@ -57,6 +57,48 @@ private:
     std::vector<std::unique_ptr<DataHostProxy>> data_hosts_;
     Paillier::HomomorphicEvaluator evaluator_;
 
+    RequestStatus poll_all_host_updates(std::vector<bool>& accumulated, EncryptedUpdateAccumulator& accumulator) {
+        return request_util::retry(
+            [&](){
+                RequestStatus all_done = RequestStatus::SUCCESS;
+
+                for (size_t dh_idx = 0; dh_idx < data_hosts_.size(); ++dh_idx) {
+                    if (accumulated[dh_idx])
+                        continue;
+
+                    const auto& data_host = data_hosts_[dh_idx];
+
+                    switch (data_host->fetch_and_accumulate_updates(accumulator, evaluator_)) {
+                        case RequestStatus::SUCCESS:
+                            accumulated[dh_idx] = true;
+                            break;
+                        case RequestStatus::FAILED_IN_PROGRESS:
+                            all_done = RequestStatus::FAILED_IN_PROGRESS;       
+                            break;
+                        case RequestStatus::FAILED_NOT_RUNNING:
+                            throw std::runtime_error("Failed to fetch updates, epoch training is not running on at least one host!");
+                        default:
+                            throw std::invalid_argument("Unhandled RequestStatus");
+                    }
+                }
+
+                return all_done;
+            },
+            std::chrono::milliseconds(POLL_UPDATES_DELAY_MS),
+            POLL_UPDATES_MAX_TRIES
+        );
+    }
+
+    RequestStatus poll_host_decryption(DataHostProxy& host, std::span<uint8_t> decrypted_blocks) {
+        return request_util::retry(
+            [&](){
+               return host.fetch_decrypted(decrypted_blocks);
+            },
+            std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS),
+            POLL_DECRYPTION_MAX_TRIES 
+        );
+    }
+
 public:
     CoordinatorManager(
         std::vector<std::unique_ptr<DataHostProxy>>&& data_hosts,
@@ -118,52 +160,16 @@ public:
             std::vector<bool> accumulated(data_hosts_.size(), false);
 
             // receiveing trainign updates
-            RequestStatus poll_updates_status = request_util::retry(
-                [&](){
-                    RequestStatus all_done = RequestStatus::SUCCESS;
-
-                    for (size_t dh_idx = 0; dh_idx < data_hosts_.size(); ++dh_idx) {
-                        if (accumulated[dh_idx])
-                            continue;
-
-                        const auto& data_host = data_hosts_[dh_idx];
-
-                        switch (data_host->fetch_and_accumulate_updates(accumulator, evaluator_)) {
-                            case RequestStatus::SUCCESS:
-                                accumulated[dh_idx] = true;
-                                break;
-                            case RequestStatus::FAILED_IN_PROGRESS:
-                                all_done = RequestStatus::FAILED_IN_PROGRESS;       
-                                break;
-                            case RequestStatus::FAILED_NOT_RUNNING:
-                                throw std::runtime_error("Failed to fetch updates, epoch training is not running on at least one host!");
-                            default:
-                                throw std::invalid_argument("Unhandled RequestStatus");
-                        }
-                    }
-
-                    return all_done;
-                },
-                std::chrono::milliseconds(POLL_UPDATES_DELAY_MS),
-                POLL_UPDATES_MAX_TRIES
-            );
-
+            RequestStatus poll_updates_status = poll_all_host_updates(accumulated, accumulator);
             if (poll_updates_status == RequestStatus::FAILED_IN_PROGRESS)
                 throw std::runtime_error("Failed to retrieve model updates from all hosts in time, not all done processing"); //FIXME: better message, handling
     
             // decryption of updates
             const auto& decryption_host = data_hosts_[0];
-
             decryption_host->start_decryption(accumulator.get_accumulator());       
 
-            RequestStatus poll_decryption_status = request_util::retry(
-                [&](){
-                   return decryption_host->fetch_decrypted(decrypted_blocks);
-                },
-                std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS),
-                POLL_DECRYPTION_MAX_TRIES 
-            );
-
+            // receiveing decrypted updates
+            RequestStatus poll_decryption_status = poll_host_decryption(*decryption_host, decrypted_blocks);
             if (poll_decryption_status == RequestStatus::FAILED_IN_PROGRESS)
                 throw std::runtime_error("Failed to retrieve decrypted model updates from host in time, not done processing"); //FIXME: better message, handling
             

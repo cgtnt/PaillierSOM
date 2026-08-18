@@ -55,6 +55,8 @@ struct ModelUpdate {
 
     ModelUpdate() = default;
     ModelUpdate(size_t num_centroids, size_t vec_dim);
+
+    void clear();
 };
 
 
@@ -83,14 +85,12 @@ public:
         MatrixView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch.sums);
         MatrixView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch.counts);
 
-        std::ranges::fill(update_scratch.sums, 0);
-        std::ranges::fill(update_scratch.counts, 0);
+        update_scratch.clear();
 
         MatrixView<float> out_sums_view(x_dim, y_dim, vec_dim, out.sums);
         MatrixView<float> out_counts_view(x_dim, y_dim, 1, out.counts);
 
-        std::ranges::fill(out.sums, 0);
-        std::ranges::fill(out.counts, 0);
+        out.clear();
 
         auto data_point = training_data_provider.next_vec();
         while (data_point) {

@@ -36,6 +36,11 @@ void ModelTrainer::update_model(MatrixView<float> model, const ModelUpdate& upda
     }
 }
 
+void ModelUpdate::clear() {
+    std::ranges::fill(sums, 0);
+    std::ranges::fill(counts, 0);
+}
+
 
 float EuclideanSquaredDistance::calculate(std::span<const float> a, std::span<const float> b) noexcept {
     float dist = 0;
