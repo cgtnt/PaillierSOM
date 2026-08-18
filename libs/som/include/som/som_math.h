@@ -82,7 +82,7 @@ public:
         auto vec_dim = model.get_vec_dim();
         auto num_centroids = model.size();
 
-        ModelUpdate update_scratch_buffer(vec_dim, num_centroids);
+        ModelUpdate update_scratch_buffer(num_centroids, vec_dim);
         out.clear();
 
         MatrixView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch_buffer.sums);
@@ -123,8 +123,8 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        std::vector<float> thetas_scratch(num_centroids, 0);
-        MatrixView<float> thetas_scratch_matrix(x_dim, y_dim, 1, thetas_scratch);
+        std::vector<float> thetas_scratch(num_centroids * num_centroids, 0);
+        MatrixView<float> thetas_scratch_matrix(num_centroids, num_centroids, 1, thetas_scratch);
 
         // calculating theta matrix
         for (size_t row_x = 0; row_x < x_dim; ++row_x)
