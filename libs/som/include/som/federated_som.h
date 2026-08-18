@@ -461,7 +461,13 @@ public:
         MatrixView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, PAILLIER_PACKING_BITS_PER_BLOCK, model_view.size());
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(
+            feature_quant_infos,
+            counts_quant_info,
+            padding_bits,
+            PAILLIER_PACKING_BITS_PER_BLOCK,
+            model_view.size()
+        );
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
         EncryptedUpdateAccumulator accumulator(num_blocks);
@@ -495,7 +501,7 @@ public:
                         if (accumulated[dh_idx])
                             continue;
 
-                        auto&& data_host = data_hosts_[dh_idx];
+                        const auto& data_host = data_hosts_[dh_idx];
 
                         switch (data_host->fetch_and_accumulate_updates(accumulator, evaluator_)) {
                             case RequestStatus::SUCCESS:
@@ -521,7 +527,7 @@ public:
                 throw std::runtime_error("Failed to retrieve model updates from all hosts in time, not all done processing"); //FIXME: better message, handling
     
             // decryption of updates
-            auto& decryption_host = data_hosts_[0];
+            const auto& decryption_host = data_hosts_[0];
 
             decryption_host->start_decryption(accumulator.get_accumulator());       
 
@@ -567,7 +573,6 @@ enum class WorkerStatus {
 };
 // networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
 // api of this will also need to change - stream enc blocks instead of storing whole
-// need thread safety if this will be used by async network controller
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
 private:
@@ -578,6 +583,7 @@ private:
     std::jthread worker_;
     std::mutex mtx_; // protects scheduled_task_ and task_status_
     std::condition_variable schedule_cv_;
+    bool stop_ = false;
     std::optional<std::function<void()>> scheduled_task_;
     WorkerStatus task_status_;
 
@@ -603,8 +609,11 @@ private:
         while (true) {
             std::unique_lock<std::mutex> lk1(mtx_);               
             std::function<void()> f;
-            schedule_cv_.wait(lk1, [&]{ return scheduled_task_; });
+            schedule_cv_.wait(lk1, [&]{ return scheduled_task_ || stop_; });
+            if (stop_)
+                break;
             f = std::move(scheduled_task_.value());
+            scheduled_task_ = std::nullopt;
             lk1.unlock();
 
             // do task 
@@ -615,7 +624,6 @@ private:
             }
             
             std::lock_guard<std::mutex> lk2(mtx_);
-            scheduled_task_ = std::nullopt;
             task_status_ = WorkerStatus::DONE;
         }
     }
@@ -688,6 +696,7 @@ public:
             if (task_status_ != WorkerStatus::READY)
                 return task_status_;
             
+            task_status_ = WorkerStatus::BUSY;
             data_provider_->reset();
             model_weights_.assign(model_weights.begin(), model_weights.end());
 
@@ -744,6 +753,7 @@ public:
             if (task_status_ != WorkerStatus::READY)
                 return task_status_;
 
+            task_status_ = WorkerStatus::BUSY;
             local_enc_buffer_.assign(ciphertext.begin(), ciphertext.end());
             
             scheduled_task_ = [&]() {
@@ -771,6 +781,14 @@ public:
 
         task_status_ = WorkerStatus::READY;
         return std::variant<WorkerStatus, std::vector<uint8_t>>(local_plain_buffer_);
+    }
+
+    ~DataHostManager() {
+        {
+            std::lock_guard lk(mtx_);
+            stop_ = true;
+        }
+        schedule_cv_.notify_one();
     }
 };
 

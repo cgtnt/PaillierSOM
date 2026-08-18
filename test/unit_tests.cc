@@ -6,7 +6,6 @@
 
 // MOCKING
 //
-
 class DataHostLocalEmulator : public DataHostProxy {
 private:
     using Manager = DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>;
@@ -43,7 +42,13 @@ public:
         return RequestStatus::SUCCESS;
     }
     RequestStatus fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override {
-        auto updates = std::get<std::vector<uint8_t>>(host_manager_->get_enc_updates());
+        auto res = host_manager_->get_enc_updates();
+
+        if (std::holds_alternative<WorkerStatus>(res)) {
+            return RequestStatus::FAILED_IN_PROGRESS;
+        }
+
+        auto updates = std::get<std::vector<uint8_t>>(res);
 
         for (size_t block_idx = 0; block_idx < accumulator.size(); ++block_idx) {
             std::span<uint8_t, Paillier::cipher_bytes> block(
@@ -61,7 +66,13 @@ public:
         return RequestStatus::SUCCESS;
     }
     RequestStatus fetch_decrypted(std::span<uint8_t> out) override {
-        auto plain = std::get<std::vector<uint8_t>>(host_manager_->get_decrypted());
+        auto res = host_manager_->get_decrypted();
+
+        if (std::holds_alternative<WorkerStatus>(res)) {
+            return RequestStatus::FAILED_IN_PROGRESS;
+        }
+
+        auto plain = std::get<std::vector<uint8_t>>(res);
         std::memcpy(out.data(), plain.data(), plain.size());
         return RequestStatus::SUCCESS;
     }
