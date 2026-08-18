@@ -42,7 +42,6 @@ private:
     std::vector<uint8_t> local_enc_buffer_;
     std::vector<uint8_t> local_plain_buffer_;
     ModelUpdate local_update_buffer_;
-    ModelUpdate local_update_scratch_;
 
     // worker thread
     std::mutex mtx_; // protects scheduled_task_ and task_status_
@@ -96,7 +95,6 @@ private:
             neuron_dists_view,
             *data_provider_,
             nbhd_radius,
-            local_update_scratch_,
             local_update_buffer_
         );
         UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
@@ -172,7 +170,6 @@ public:
         local_enc_buffer_.resize(num_blocks_ * Paillier::cipher_bytes, 0);
         local_plain_buffer_.resize(num_blocks_ * Paillier::plain_bytes, 0);
         local_update_buffer_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
-        local_update_scratch_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
 
         // calculate neuron dist matrix
         MatrixView<float> neuron_dist_matrix(total_neurons, total_neurons, 1, neuron_dists_);

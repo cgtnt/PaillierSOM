@@ -73,7 +73,6 @@ public:
         MatrixView<const float> neuron_dists,
         DataProvider& training_data_provider,
         float nbhd_radius,
-        ModelUpdate& update_scratch,
         ModelUpdate& out,
         std::function<float (float, float)> nbhd_func = 
             [](float dist, float inv_sq_sigma) { return std::exp(dist * inv_sq_sigma); }
@@ -81,16 +80,16 @@ public:
         auto x_dim = model.get_x_dim();
         auto y_dim = model.get_y_dim();
         auto vec_dim = model.get_vec_dim();
+        auto num_centroids = model.size();
 
-        MatrixView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch.sums);
-        MatrixView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch.counts);
+        ModelUpdate update_scratch_buffer(vec_dim, num_centroids);
+        out.clear();
 
-        update_scratch.clear();
+        MatrixView<float> temp_sums_view(x_dim, y_dim, vec_dim, update_scratch_buffer.sums);
+        MatrixView<float> temp_counts_view(x_dim, y_dim, 1, update_scratch_buffer.counts);
 
         MatrixView<float> out_sums_view(x_dim, y_dim, vec_dim, out.sums);
         MatrixView<float> out_counts_view(x_dim, y_dim, 1, out.counts);
-
-        out.clear();
 
         auto data_point = training_data_provider.next_vec();
         while (data_point) {
@@ -124,9 +123,9 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        std::vector<float> thetas(neuron_dists.data().size(), 0);  // FIXME: allocating a new thetas matrix - fix to keep zero alloc or alloc update_scratch here aswell since its once per epoch?
-        MatrixView<float> thetas_matrix(neuron_dists.get_x_dim(), neuron_dists.get_y_dim(), neuron_dists.get_vec_dim(), thetas);
-    
+        std::vector<float> thetas_scratch(num_centroids, 0);
+        MatrixView<float> thetas_scratch_matrix(x_dim, y_dim, 1, thetas_scratch);
+
         // calculating theta matrix
         for (size_t row_x = 0; row_x < x_dim; ++row_x)
         for (size_t row_y = 0; row_y < y_dim; ++row_y) 
@@ -137,7 +136,7 @@ public:
             for (size_t col_y = 0; col_y < y_dim; ++col_y) 
             {
                 size_t neuron_idx_2 = col_x * y_dim + col_y;
-                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] = nbhd_func(neuron_dists.get_vec(neuron_idx_1, neuron_idx_2)[0], inv_sq_sigma);
+                thetas_scratch_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] = nbhd_func(neuron_dists.get_vec(neuron_idx_1, neuron_idx_2)[0], inv_sq_sigma);
             }
         }
 
@@ -154,7 +153,7 @@ public:
             for (size_t col_y = 0; col_y < y_dim; ++col_y) 
             {
                 size_t neuron_idx_2 = col_x * y_dim + col_y;
-                row_sum += thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0];
+                row_sum += thetas_scratch_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0];
             }
 
             // normalize each value in row
@@ -162,7 +161,7 @@ public:
             for (size_t col_y = 0; col_y < y_dim; ++col_y) 
             {
                 size_t neuron_idx_2 = col_x * y_dim + col_y;
-                thetas_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] /= row_sum;
+                thetas_scratch_matrix.get_vec(neuron_idx_1, neuron_idx_2)[0] /= row_sum;
             }
     
         }
@@ -184,7 +183,7 @@ public:
             {
                     size_t dist_idx_1 = src_x * y_dim + src_y;
                     size_t dist_idx_2 = dest_x * y_dim + dest_y;
-                    float theta = thetas_matrix.get_vec(dist_idx_1, dist_idx_2)[0];
+                    float theta = thetas_scratch_matrix.get_vec(dist_idx_1, dist_idx_2)[0];
 
                     auto dest_sums = out_sums_view.get_vec(dest_x, dest_y);
                     auto dest_counts = out_counts_view.get_vec(dest_x, dest_y);
