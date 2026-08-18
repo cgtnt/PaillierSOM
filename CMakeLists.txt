@@ -43,6 +43,7 @@ if (BUILD_DOCS)
             src
             libs/paillier
             libs/som
+            libs/io
         )
     else()
         message("Doxygen not found. Documentation has not been generated.")

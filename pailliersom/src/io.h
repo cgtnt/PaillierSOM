@@ -1,7 +1,7 @@
 #ifndef IO_H_
 #define IO_H_
 
-#include "som/federated_som.h"
+#include "som/paillier_util.h"
 
 #include "nlohmann/json.hpp"
 

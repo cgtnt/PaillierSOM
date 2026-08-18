@@ -1,7 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "paillier/paillier.h"
-#include "som/federated_som.h"
+#include "som/coordinator.h"
+#include "som/data_host.h"
 #include "io/io_utils.h"
 
 // MOCKING

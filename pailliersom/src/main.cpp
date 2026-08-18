@@ -1,4 +1,4 @@
-#include "som/federated_som.h"
+#include "som/coordinator.h"
 
 #include "https_networking.h"
 #include "io.h"

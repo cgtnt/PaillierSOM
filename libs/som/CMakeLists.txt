@@ -1,6 +1,8 @@
 add_library(som STATIC
-    include/som/federated_som.h
-    src/federated_som.cpp
+    src/coordinator.cpp
+    src/paillier_util.cpp
+    src/quantization.cpp
+    src/som_math.cpp
 )
 
 target_include_directories(som PUBLIC include)

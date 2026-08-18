@@ -1,7 +1,8 @@
 #ifndef HTTPS_NETWORKING_H_
 #define HTTPS_NETWORKING_H_
 
-#include "som/federated_som.h"
+#include "som/coordinator.h"
+#include "som/data_host.h"
 #include "io/io_utils.h"
 
 #include "httplib.h"
