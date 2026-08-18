@@ -71,7 +71,6 @@ void ModelTrainer::update_model(MatrixView<float> model, const ModelUpdate& upda
             if (is_zero(count))
                 continue;
 
-            // TODO: can this be vectorized instead of using for loop?
             for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
                 model_vec[v_idx] = sums_vec[v_idx] / count;
         }
@@ -141,7 +140,6 @@ uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInf
 
     float max_value = static_cast<float>((static_cast<uint64_t>(1) << quant_info.feature_info.bits_precision) - 1);
     
-    // FIXME: validate this based on min,max values provided in FeatureInfo at the beginning when parsed !! here the clamping causes issues lateer when dequantizign
     if (scaled < 0)
         scaled = 0;
 

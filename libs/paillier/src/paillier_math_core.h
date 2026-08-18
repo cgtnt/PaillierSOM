@@ -93,7 +93,6 @@ PaillierMathCore<modulus_bit_length>::KeyPairLimbs PaillierMathCore<modulus_bit_
     mpz_init(mul_inv);
     mpz_invert(mul_inv, fi, modulo); // TODO: error handling? 
     
-    // TODO: change this to big endian at some point? would need converion functions betwene them then
     auto pub_key = PublicKeyLimbs {
         .modulus = GMPSerializer::mpz_to_array<array_t<mp_limb_t, plain_limbs>>(modulo),
         .modulus_squared = GMPSerializer::mpz_to_array<array_t<mp_limb_t, cipher_limbs>>(modulo_squared),

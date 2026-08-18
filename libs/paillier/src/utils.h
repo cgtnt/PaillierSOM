@@ -94,8 +94,6 @@ namespace GMPSerializer {
 
     template <typename array_t>
     void array_to_mpz(const array_t& array, mpz_t num_out, WordOrder array_endianness = WordOrder::LSB);
-
-    // need constant time array copy with padding
 };
 
 namespace GMPSecureWrapper {
@@ -182,9 +180,6 @@ requires
 array_out_t GMPSerializer::mpz_to_array(const mpz_t num) {
     constexpr size_t word_size = sizeof(typename array_out_t::value_type);
 
-    // TODO: should this throw exception if the dest array is not big enough or is it user's responsibility
-    //size_t required_size = WordUtils::get_word_length<array_out_t::value_type>(mpz_sizeinbase(num, 2));
-
     array_out_t result{};
     size_t countp = 0;
     mpz_export(
@@ -209,9 +204,6 @@ array_out_t GMPSerializer::ct_bytes_to_limbs(std::span<const uint8_t> src) {
     
     constexpr size_t limb_size = sizeof(mp_limb_t);
 
-    // TODO: enforce src.size() is equal to target_vec_size * limb_size ?
-    // or handle size mismatch by padding? 
-    
     for (size_t limb_idx = 0; limb_idx < result.size(); ++limb_idx) {
         size_t src_block_idx = limb_idx * limb_size;
 
@@ -233,9 +225,6 @@ array_out_t GMPSerializer::ct_limbs_to_bytes(std::span<const mp_limb_t> src) {
     array_out_t result{};
    
     constexpr size_t limb_size = sizeof(mp_limb_t);
-
-    // TODO: enforce src.size() * limb_size is equal to target_vec_size ?
-    // or handle size mismatch by padding? 
     
     for (size_t dest_idx = 0; dest_idx < result.size(); ++dest_idx) {
         size_t limb_idx = dest_idx / limb_size;           

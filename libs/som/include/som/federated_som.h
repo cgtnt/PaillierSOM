@@ -124,7 +124,6 @@ public:
             
             // add vec to bmu without applying nbhd function
 
-            // TODO: can this be vectorized instead of using for loop?
             auto sum_to_update = temp_sums_view.get_vec(bmu_x_idx, bmu_y_idx);
             for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
                 sum_to_update[v_idx] += (*data_point)[v_idx];
@@ -137,7 +136,7 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        std::vector<float> thetas(neuron_dists.data().size(), 0);
+        std::vector<float> thetas(neuron_dists.data().size(), 0);  // FIXME: allocating a new thetas matrix - fix to keep zero alloc or alloc update_scratch here aswell since its once per epoch?
         MatrixView<float> thetas_matrix(neuron_dists.get_x_dim(), neuron_dists.get_y_dim(), neuron_dists.get_vec_dim(), thetas);
     
         // calculating theta matrix
@@ -219,7 +218,7 @@ struct FeatureInfo {
 
 // TODO: validate bits_precision: must hold that: bits_precision + padding_bits <= 64
 
-struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, which is parsed from a config file 
+struct QuantizationInfo {
     float offset; 
     float scale; 
     FeatureInfo feature_info;
@@ -227,7 +226,7 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
 };
 
 class QuantizationInfoCalculator {
-    // TODO: implement
+    // TODO: implement- quantization info should be calcualte from FeatureInfo, which is parsed from a config file
 };
 
 constexpr size_t PAILLIER_PACKING_BITS_PER_BLOCK = (Paillier::plain_bytes - 1) * 8;
@@ -358,7 +357,7 @@ struct InOrderUpdatePackingStrategy {
 // COORDINATOR EXECUTABLE
 //
 
-class EncryptedUpdateAccumulator { // TODO: make thread safe if the main coordinator loop will be async
+class EncryptedUpdateAccumulator {
 private:
     std::vector<uint8_t> enc_blocks_; 
     std::vector<bool> blocks_initialized_;
@@ -387,8 +386,7 @@ enum class RequestStatus {
 
 
 class DataHostProxy {
-public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
-// this should use streaming too 
+public: 
     virtual RequestStatus initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
@@ -425,7 +423,6 @@ constexpr size_t POLL_UPDATES_MAX_TRIES = 20;
 constexpr size_t POLL_DECRYPTION_DELAY_MS = 5000;
 constexpr size_t POLL_DECRYPTION_MAX_TRIES = 10;
 
-// this class to be instantiated after parsing config from CLI
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
@@ -571,21 +568,12 @@ enum class WorkerStatus {
     BUSY,
     DONE
 };
-// networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
-// api of this will also need to change - stream enc blocks instead of storing whole
+
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
 private:
     Paillier::Encryptor encryptor_;
     Paillier::Decryptor decryptor_;
-
-    // worker thread
-    std::jthread worker_;
-    std::mutex mtx_; // protects scheduled_task_ and task_status_
-    std::condition_variable schedule_cv_;
-    bool stop_ = false;
-    std::optional<std::function<void()>> scheduled_task_;
-    WorkerStatus task_status_;
 
     std::unique_ptr<DataProvider> data_provider_;
 
@@ -605,6 +593,14 @@ private:
     ModelUpdate local_update_buffer_;
     ModelUpdate local_update_scratch_;
 
+    // worker thread
+    std::mutex mtx_; // protects scheduled_task_ and task_status_
+    std::condition_variable schedule_cv_;
+    bool stop_ = false;
+    std::optional<std::function<void()>> scheduled_task_;
+    WorkerStatus task_status_;
+    std::jthread worker_;
+
     void worker_thread() {  
         while (true) {
             std::unique_lock<std::mutex> lk1(mtx_);               
@@ -618,7 +614,7 @@ private:
 
             // do task 
             try {
-                f();   // FIXME: better exception handling 
+                f();   // FIXME: better exception handling - pass exception to main thread for handling
             } catch (const std::exception& e) {
                 std::cout << e.what() << std::endl;
             }
@@ -657,7 +653,13 @@ public:
 
         size_t total_neurons = x_dim_ * y_dim_;
         size_t total_features = x_dim * y_dim * vec_dim;
-        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, PAILLIER_PACKING_BITS_PER_BLOCK, x_dim_ * y_dim_);
+        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(
+            feature_quant_infos,
+            counts_quant_info,
+            padding_bits_,
+            PAILLIER_PACKING_BITS_PER_BLOCK,
+            x_dim_ * y_dim_
+        );
 
         model_weights_.resize(total_features, 0);
         neuron_dists_.resize(total_neurons * total_neurons, 0);
