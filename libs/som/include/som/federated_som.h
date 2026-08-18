@@ -702,7 +702,7 @@ public:
             data_provider_->reset();
             model_weights_.assign(model_weights.begin(), model_weights.end());
 
-            scheduled_task_ = [&]() {
+            scheduled_task_ = [&, nbhd_radius]() {
                 MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
                 MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
