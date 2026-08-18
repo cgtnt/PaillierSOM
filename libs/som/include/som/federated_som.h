@@ -1,9 +1,10 @@
-#ifndef ENCRYPTED_SOM_H_
-#define ENCRYPTED_SOM_H_
+#ifndef FEDERATED_SOM_H_ 
+#define FEDERATED_SOM_H_
 
 #include "paillier/paillier.h"
 
-#include <future>
+#include <iostream>
+#include <chrono>
 #include <vector>
 #include <span>
 #include <cmath>
@@ -12,8 +13,12 @@
 #include <optional>
 #include <memory>
 #include <algorithm>
-#include <fstream>
 #include <functional>
+#include <mutex>
+#include <condition_variable>
+#include <thread>
+#include <iostream>
+#include <variant>
 
 constexpr size_t PAILLIER_KEY_BITS = 4096;
 using Paillier = PaillierAPI<PAILLIER_KEY_BITS>;
@@ -119,7 +124,6 @@ public:
             
             // add vec to bmu without applying nbhd function
 
-            // TODO: can this be vectorized instead of using for loop?
             auto sum_to_update = temp_sums_view.get_vec(bmu_x_idx, bmu_y_idx);
             for (size_t v_idx = 0; v_idx < vec_dim; ++v_idx) 
                 sum_to_update[v_idx] += (*data_point)[v_idx];
@@ -132,7 +136,7 @@ public:
 
         float inv_sq_sigma = -1 / (nbhd_radius * nbhd_radius);
 
-        std::vector<float> thetas(neuron_dists.data().size(), 0);
+        std::vector<float> thetas(neuron_dists.data().size(), 0);  // FIXME: allocating a new thetas matrix - fix to keep zero alloc or alloc update_scratch here aswell since its once per epoch?
         MatrixView<float> thetas_matrix(neuron_dists.get_x_dim(), neuron_dists.get_y_dim(), neuron_dists.get_vec_dim(), thetas);
     
         // calculating theta matrix
@@ -214,7 +218,7 @@ struct FeatureInfo {
 
 // TODO: validate bits_precision: must hold that: bits_precision + padding_bits <= 64
 
-struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, which is parsed from a config file 
+struct QuantizationInfo {
     float offset; 
     float scale; 
     FeatureInfo feature_info;
@@ -222,7 +226,7 @@ struct QuantizationInfo { // TODO: this should be calcualte from FeatureInfo, wh
 };
 
 class QuantizationInfoCalculator {
-
+    // TODO: implement- quantization info should be calcualte from FeatureInfo, which is parsed from a config file
 };
 
 constexpr size_t PAILLIER_PACKING_BITS_PER_BLOCK = (Paillier::plain_bytes - 1) * 8;
@@ -353,7 +357,7 @@ struct InOrderUpdatePackingStrategy {
 // COORDINATOR EXECUTABLE
 //
 
-class EncryptedUpdateAccumulator { // TODO: make thread safe if the main coordinator loop will be async
+class EncryptedUpdateAccumulator {
 private:
     std::vector<uint8_t> enc_blocks_; 
     std::vector<bool> blocks_initialized_;
@@ -373,39 +377,61 @@ public:
 };
 
 
-class DataHost {
-public: //FIXME: this API will need to change, right now all this is synchronous and sending one block per function call, but multiple blocks need to be packaged in one network packet
-// this should use streaming too 
-    virtual void initialize_job(
+// LOGICAL request status, NOT NETWORK REQUEST!
+enum class RequestStatus {
+    SUCCESS,
+    FAILED_IN_PROGRESS,
+    FAILED_NOT_RUNNING
+};
+
+
+class DataHostProxy {
+public: 
+    virtual RequestStatus initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
         const std::vector<QuantizationInfo>& feature_quant_infos,
         const QuantizationInfo& counts_quant_info
     ) = 0;
 
-    virtual void start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
-    virtual void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0;
+    virtual RequestStatus start_epoch(std::span<const float> model, float nbhd_radius) = 0;   
+    virtual RequestStatus fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) = 0;
 
-    virtual void start_decryption(std::span<const uint8_t> ciphertext) = 0;
-    virtual void fetch_decrypted(std::span<uint8_t> out) = 0;
+    virtual RequestStatus start_decryption(std::span<const uint8_t> ciphertext) = 0;
+    virtual RequestStatus fetch_decrypted(std::span<uint8_t> out) = 0;
 
-    virtual ~DataHost() = default;
+    virtual ~DataHostProxy() = default;
 };
 
 
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
 
 
-// this class to be instantiated after parsing config from CLI
+namespace request_util {
+    RequestStatus retry(
+        std::function<RequestStatus()> f,
+        std::chrono::milliseconds delay,
+        size_t max_tries = std::numeric_limits<size_t>::max(),
+        std::function<bool(RequestStatus)> success_condition = [](RequestStatus rs) { return rs == RequestStatus::SUCCESS; }
+    );
+};
+
+
+constexpr size_t POLL_UPDATES_DELAY_MS = 5000;
+constexpr size_t POLL_UPDATES_MAX_TRIES = 20;
+
+constexpr size_t POLL_DECRYPTION_DELAY_MS = 5000;
+constexpr size_t POLL_DECRYPTION_MAX_TRIES = 10;
+
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
 class CoordinatorManager {
 private:
-    std::vector<std::unique_ptr<DataHost>> data_hosts_;
+    std::vector<std::unique_ptr<DataHostProxy>> data_hosts_;
     Paillier::HomomorphicEvaluator evaluator_;
 
 public:
     CoordinatorManager(
-        std::vector<std::unique_ptr<DataHost>>&& data_hosts,
+        std::vector<std::unique_ptr<DataHostProxy>>&& data_hosts,
         const Paillier::PublicKey& pub_key
     ) : data_hosts_(std::move(data_hosts)), evaluator_(pub_key) {}
 
@@ -432,7 +458,13 @@ public:
         MatrixView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits, PAILLIER_PACKING_BITS_PER_BLOCK, model_view.size());
+        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(
+            feature_quant_infos,
+            counts_quant_info,
+            padding_bits,
+            PAILLIER_PACKING_BITS_PER_BLOCK,
+            model_view.size()
+        );
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
         EncryptedUpdateAccumulator accumulator(num_blocks);
@@ -455,17 +487,58 @@ public:
             for (auto&& data_host : data_hosts_)
                 data_host->start_epoch(model_data, nbhd_radius);
 
+            std::vector<bool> accumulated(data_hosts_.size(), false);
+
             // receiveing trainign updates
-            for (auto&& data_host : data_hosts_)
-                data_host->fetch_and_accumulate_updates(accumulator, evaluator_);
+            RequestStatus poll_updates_status = request_util::retry(
+                [&](){
+                    RequestStatus all_done = RequestStatus::SUCCESS;
+
+                    for (size_t dh_idx = 0; dh_idx < data_hosts_.size(); ++dh_idx) {
+                        if (accumulated[dh_idx])
+                            continue;
+
+                        const auto& data_host = data_hosts_[dh_idx];
+
+                        switch (data_host->fetch_and_accumulate_updates(accumulator, evaluator_)) {
+                            case RequestStatus::SUCCESS:
+                                accumulated[dh_idx] = true;
+                                break;
+                            case RequestStatus::FAILED_IN_PROGRESS:
+                                all_done = RequestStatus::FAILED_IN_PROGRESS;       
+                                break;
+                            case RequestStatus::FAILED_NOT_RUNNING:
+                                throw std::runtime_error("Failed to fetch updates, epoch training is not running on at least one host!");
+                            default:
+                                throw std::invalid_argument("Unhandled RequestStatus");
+                        }
+                    }
+
+                    return all_done;
+                },
+                std::chrono::milliseconds(POLL_UPDATES_DELAY_MS),
+                POLL_UPDATES_MAX_TRIES
+            );
+
+            if (poll_updates_status == RequestStatus::FAILED_IN_PROGRESS)
+                throw std::runtime_error("Failed to retrieve model updates from all hosts in time, not all done processing"); //FIXME: better message, handling
     
             // decryption of updates
-            auto& decryption_host = data_hosts_[0];
+            const auto& decryption_host = data_hosts_[0];
 
             decryption_host->start_decryption(accumulator.get_accumulator());       
 
-            decryption_host->fetch_decrypted(decrypted_blocks);
+            RequestStatus poll_decryption_status = request_util::retry(
+                [&](){
+                   return decryption_host->fetch_decrypted(decrypted_blocks);
+                },
+                std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS),
+                POLL_DECRYPTION_MAX_TRIES 
+            );
 
+            if (poll_decryption_status == RequestStatus::FAILED_IN_PROGRESS)
+                throw std::runtime_error("Failed to retrieve decrypted model updates from host in time, not done processing"); //FIXME: better message, handling
+            
             // unpacking and dequantization
             UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(
                 decrypted_blocks,
@@ -489,34 +562,13 @@ public:
 
 // DATA HOST EXECUTABLE
 //
-constexpr size_t DEFAULT_BIN_READER_BUFFER_SIZE = 64 * 1024 * 1024; // desired size of buffer in num of bytes 
 
-
-class BinFileDatasetProvider { 
-private:
-    size_t vec_dim_;
-
-    std::string filepath_;
-    std::ifstream file_;
-    std::vector<float> buffer_;
-
-    size_t current_vec_idx_ = 0;
-    size_t current_vec_count_ = 0;
-    
-    bool load_next_chunk();
-
-public:
-    BinFileDatasetProvider(size_t vec_dim, std::string_view filepath, size_t buffer_size_b = DEFAULT_BIN_READER_BUFFER_SIZE);
-
-    std::optional<std::span<const float>> next_vec();
-
-    void reset();
+enum class WorkerStatus {
+    READY,
+    BUSY,
+    DONE
 };
 
-
-// networking manager calls functions on this object when receiving orders from coordinator remote - that whole thing will be DataHostManager
-// api of this will also need to change - stream enc blocks instead of storing whole
-// need thread safety if this will be used by async network controller
 template<typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy, typename DataProvider>
 class DataHostManager {
 private:
@@ -541,11 +593,42 @@ private:
     ModelUpdate local_update_buffer_;
     ModelUpdate local_update_scratch_;
 
+    // worker thread
+    std::mutex mtx_; // protects scheduled_task_ and task_status_
+    std::condition_variable schedule_cv_;
+    bool stop_ = false;
+    std::optional<std::function<void()>> scheduled_task_;
+    WorkerStatus task_status_;
+    std::jthread worker_;
+
+    void worker_thread() {  
+        while (true) {
+            std::unique_lock<std::mutex> lk1(mtx_);               
+            std::function<void()> f;
+            schedule_cv_.wait(lk1, [&]{ return scheduled_task_ || stop_; });
+            if (stop_)
+                break;
+            f = std::move(scheduled_task_.value());
+            scheduled_task_ = std::nullopt;
+            lk1.unlock();
+
+            // do task 
+            try {
+                f();   // FIXME: better exception handling - pass exception to main thread for handling
+            } catch (const std::exception& e) {
+                std::cout << e.what() << std::endl;
+            }
+            
+            std::lock_guard<std::mutex> lk2(mtx_);
+            task_status_ = WorkerStatus::DONE;
+        }
+    }
+
 public:
     DataHostManager(const Paillier::KeyPair& keypair)
-    : encryptor_(keypair.pub_key), decryptor_(keypair) {};
+    : encryptor_(keypair.pub_key), decryptor_(keypair), worker_([&] { worker_thread(); }) {};
 
-    void initialize_job( // TOOD: some kind of success/fail flag on return + state machine 
+    void initialize_job(
         size_t x_dim, size_t y_dim, size_t vec_dim,
         size_t num_aggregations, 
         const std::vector<QuantizationInfo>& feature_quant_infos,
@@ -554,6 +637,11 @@ public:
         std::function<float (std::span<const float>, std::span<const float>)> neuron_distance_metric = 
             [](std::span<const float> vec_1, std::span<const float> vec_2) { return EuclideanSquaredDistance::calculate(vec_1, vec_2); }
     ) {
+        std::lock_guard<std::mutex> lk(mtx_);
+
+        scheduled_task_ = std::nullopt;
+        task_status_ = WorkerStatus::READY;
+
         padding_bits_ = std::ceil(std::log2(num_aggregations));
         x_dim_ = x_dim;
         y_dim_ = y_dim;
@@ -565,7 +653,13 @@ public:
 
         size_t total_neurons = x_dim_ * y_dim_;
         size_t total_features = x_dim * y_dim * vec_dim;
-        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_, PAILLIER_PACKING_BITS_PER_BLOCK, x_dim_ * y_dim_);
+        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(
+            feature_quant_infos,
+            counts_quant_info,
+            padding_bits_,
+            PAILLIER_PACKING_BITS_PER_BLOCK,
+            x_dim_ * y_dim_
+        );
 
         model_weights_.resize(total_features, 0);
         neuron_dists_.resize(total_neurons * total_neurons, 0);
@@ -574,7 +668,6 @@ public:
         local_plain_buffer_.resize(num_blocks_ * Paillier::plain_bytes, 0);
         local_update_buffer_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
         local_update_scratch_ = ModelUpdate(x_dim_ * y_dim_, vec_dim_);
-
 
         // calculate neuron dist matrix
         MatrixView<float> neuron_dist_matrix(total_neurons, total_neurons, 1, neuron_dists_);
@@ -598,94 +691,107 @@ public:
     }
 
     template<typename DataDistanceMetric>
-    void start_epoch(std::span<const float> model_weights, float nbhd_radius) {
-        // TODO: check that trainign isnt alredy in progress if this will be async
-        data_provider_->reset();
-        model_weights_.assign(model_weights.begin(), model_weights.end());
+    WorkerStatus start_epoch(std::span<const float> model_weights, float nbhd_radius) {
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
 
-        MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
-        MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
+            if (task_status_ != WorkerStatus::READY)
+                return task_status_;
+            
+            task_status_ = WorkerStatus::BUSY;
+            data_provider_->reset();
+            model_weights_.assign(model_weights.begin(), model_weights.end());
 
-        // FIXME: this actual training, encryption should be ran in another thread?  -- stuff below this line
-        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
-            model_view,
-            neuron_dists_view,
-            *data_provider_,
-            nbhd_radius,
-            local_update_scratch_,
-            local_update_buffer_
-        );
-        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
-            local_update_buffer_,
-            feature_quant_infos_,
-            counts_quant_info_,
-            padding_bits_,
-            local_plain_buffer_
-        );
+            scheduled_task_ = [&, nbhd_radius]() {
+                MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
+                MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
-        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
-            std::span<const uint8_t, Paillier::plain_bytes> block(
-                &local_plain_buffer_[block_idx * Paillier::plain_bytes],
-                Paillier::plain_bytes
-            );
-            auto enc_block = encryptor_.encrypt(block);
-            std::memcpy(&local_enc_buffer_[block_idx * Paillier::cipher_bytes], enc_block.data(), enc_block.size());
+                ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
+                    model_view,
+                    neuron_dists_view,
+                    *data_provider_,
+                    nbhd_radius,
+                    local_update_scratch_,
+                    local_update_buffer_
+                );
+                UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
+                    local_update_buffer_,
+                    feature_quant_infos_,
+                    counts_quant_info_,
+                    padding_bits_,
+                    local_plain_buffer_
+                );
+
+                for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+                    std::span<const uint8_t, Paillier::plain_bytes> block(
+                        &local_plain_buffer_[block_idx * Paillier::plain_bytes],
+                        Paillier::plain_bytes
+                    );
+                    auto enc_block = encryptor_.encrypt(block);
+                    std::memcpy(&local_enc_buffer_[block_idx * Paillier::cipher_bytes], enc_block.data(), enc_block.size());
+                }
+            };
         }
+        schedule_cv_.notify_one();
+        
+        return WorkerStatus::READY;
     }
 
-    // TODO: need check of state if trianign is done
-    // FIXME: if this will be called synchronously then return span instead of vector copy, since vector is huge
-    std::vector<uint8_t> get_enc_updates() {
-        return local_enc_buffer_;
+    // FIXME: need to keep track of which job is done - decryption or epoch? even though only one can be running at a time and user should keep track
+    std::variant<WorkerStatus, std::vector<uint8_t>> get_enc_updates() {
+        std::lock_guard<std::mutex> lk(mtx_);
+
+        if (task_status_ != WorkerStatus::DONE)
+            return std::variant<WorkerStatus, std::vector<uint8_t>>(task_status_);
+
+        task_status_ = WorkerStatus::READY;
+        return std::variant<WorkerStatus, std::vector<uint8_t>>(local_enc_buffer_);
     }
 
-    void start_decryption(std::span<const uint8_t> ciphertext) {
-        // FIXME: this actual decryiption should be ran in another thread?  -- stuff below this line
-        for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
-            std::span<const uint8_t, Paillier::cipher_bytes> block(
-                &ciphertext[block_idx * Paillier::cipher_bytes],
-                Paillier::cipher_bytes
-            );
-            auto plain_block = decryptor_.decrypt(block);
-            std::memcpy(&local_plain_buffer_[block_idx * Paillier::plain_bytes], plain_block.data(), plain_block.size());
+    WorkerStatus start_decryption(std::span<const uint8_t> ciphertext) {
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+
+            if (task_status_ != WorkerStatus::READY)
+                return task_status_;
+
+            task_status_ = WorkerStatus::BUSY;
+            local_enc_buffer_.assign(ciphertext.begin(), ciphertext.end());
+            
+            scheduled_task_ = [&]() {
+                for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx) {
+                    std::span<const uint8_t, Paillier::cipher_bytes> block(
+                        &local_enc_buffer_[block_idx * Paillier::cipher_bytes],
+                        Paillier::cipher_bytes
+                    );
+                    auto plain_block = decryptor_.decrypt(block);
+                    std::memcpy(&local_plain_buffer_[block_idx * Paillier::plain_bytes], plain_block.data(), plain_block.size());
+                }
+            };
         }
+        schedule_cv_.notify_one();
+        
+        return WorkerStatus::READY;
     }
 
-    // TODO: need check of state if decryption is done
-    // FIXME: if this will be called synchronously then return span instead of vector copy, since vector is huge
-    std::vector<uint8_t> get_decrypted() {
-        return local_plain_buffer_;
+    // FIXME: need to keep track of which job is done - decryption or epoch? even though only one can be running at a time and user should keep track
+    std::variant<WorkerStatus, std::vector<uint8_t>> get_decrypted() {
+        std::lock_guard<std::mutex> lk(mtx_);
+
+        if (task_status_ != WorkerStatus::DONE)
+            return std::variant<WorkerStatus, std::vector<uint8_t>>(task_status_);
+
+        task_status_ = WorkerStatus::READY;
+        return std::variant<WorkerStatus, std::vector<uint8_t>>(local_plain_buffer_);
     }
-};
 
-
-
-// MOCKING
-//
-class DataHostLocalEmulator : public DataHost {
-private:
-    std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>> host_manager_;
-    std::string data_filepath_;
-
-public:
-    DataHostLocalEmulator(
-        std::unique_ptr<DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>>&& host_manager,
-        std::string_view data_filepath
-    ) 
-    : host_manager_(std::move(host_manager)), data_filepath_(data_filepath) {};
-
-    void initialize_job(
-        size_t x_dim, size_t y_dim, size_t vec_dim,
-        size_t num_aggregations, 
-        const std::vector<QuantizationInfo>& feature_quant_infos,
-        const QuantizationInfo& counts_quant_inf
-    ) override;
-
-    void start_epoch(std::span<const float> model, float nbhd_radius) override;   
-    void fetch_and_accumulate_updates(EncryptedUpdateAccumulator& accumulator, const Paillier::HomomorphicEvaluator& evaluator) override;
-
-    void start_decryption(std::span<const uint8_t> ciphertext) override;
-    void fetch_decrypted(std::span<uint8_t> out) override;
+    ~DataHostManager() {
+        {
+            std::lock_guard lk(mtx_);
+            stop_ = true;
+        }
+        schedule_cv_.notify_one();
+    }
 };
 
 #endif

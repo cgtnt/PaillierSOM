@@ -18,6 +18,7 @@ target_link_libraries(unit_tests
   GTest::gtest_main
   som
   paillier
+  io
 )
 
 include(GoogleTest)

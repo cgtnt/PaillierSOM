@@ -5,8 +5,6 @@
 #include <span>
 #include <gmpxx.h>
 
-// TODO: loading keys from file, saving to file
-
 #include "../../src/paillier_math_core.h"
 
 // -- Public API --
@@ -127,7 +125,6 @@ template <size_t modulus_bit_length>
 PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::generate_keypair() {
     auto key_pair_limbs = MathCore::generate_keypair();
 
-    // TODO: change this to big endian at some point? would need converion functions betwene them then
     auto pub_key = PublicKey {
         .modulus = detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, plain_bytes>>(key_pair_limbs.pub_key.modulus),
         .modulus_squared = detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, cipher_bytes>>(key_pair_limbs.pub_key.modulus_squared),
