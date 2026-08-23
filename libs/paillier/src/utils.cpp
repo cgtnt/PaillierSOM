@@ -10,7 +10,7 @@ void detail::RNGUtils::generate_random(std::span<mp_limb_t> buffer) {
         buffer[word_idx] = 0;
 
         for (size_t offset_idx = 0; offset_idx < sizeof(mp_limb_t) / 4; ++offset_idx) 
-            buffer[word_idx] = buffer[word_idx] | (prng() << (offset_idx * 32));
+            buffer[word_idx] |= (prng() << (offset_idx * 32));
     }
 };
 

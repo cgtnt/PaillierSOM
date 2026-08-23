@@ -118,10 +118,11 @@ int main() {
 
     std::vector<QuantizationInfo> feature_quant_infos;
     for (size_t i = 0; i < vec_dim; ++i)
+        // (max individual value * num datapoints) / scale + offset should be between 0 and (2^bits_precision - 1) (including both sides)
         feature_quant_infos.push_back({
             .offset = 0,
             .scale = 0.01,
-            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 40 },
+            .feature_info = { .min_value = 0, .max_value = 255, .bits_precision = 40 }, 
             .num_hosts = num_hosts
         });
 

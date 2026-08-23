@@ -210,7 +210,7 @@ array_out_t GMPSerializer::ct_bytes_to_limbs(std::span<const uint8_t> src) {
         for (size_t src_block_offset = 0; src_block_offset < limb_size; ++src_block_offset) {
             size_t limb_bit_offset = src_block_offset * 8;
 
-            result[limb_idx] = result[limb_idx] | (static_cast<mp_limb_t>(src[src_block_idx + src_block_offset]) << limb_bit_offset);
+            result[limb_idx] |= (static_cast<mp_limb_t>(src[src_block_idx + src_block_offset]) << limb_bit_offset);
         }
     }
 
@@ -231,7 +231,7 @@ array_out_t GMPSerializer::ct_limbs_to_bytes(std::span<const mp_limb_t> src) {
         size_t limb_offset = dest_idx % limb_size;           
         size_t limb_bit_offset = limb_offset * 8;
 
-        result[dest_idx] = result[dest_idx] | static_cast<uint8_t>(src[limb_idx] >> limb_bit_offset);
+        result[dest_idx] |= static_cast<uint8_t>(src[limb_idx] >> limb_bit_offset);
     }
 
     return result;
