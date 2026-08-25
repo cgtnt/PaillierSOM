@@ -22,7 +22,7 @@
 
 \author{Luka Skenderija}
 
-\date{1.0.0}
+\date{1.0.1}
 
 \begin{document}
 
@@ -45,7 +45,7 @@ PaillierSOM is a federated machine-learning system for training self-organizing 
 \toprule
 Name & Date & Reason for change & Version \\
 \midrule
-\xxx{Author} & \xxx{Date} & \xxx{Brief description of change} & \xxx{Version} \\
+Luka Skenderija & 25.08.2026 & Add Completion section and remove unused libcurl library & 1.0.1 \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -63,8 +63,7 @@ PaillierSOM is a federated machine-learning system for training self-organizing 
 \item External libraries:
     \begin{itemize}
         \item GMP (for arbitrary numerical precision)
-        \item libcurl (for coordinator to communicate with data hosts)
-        \item cpp-httplib (for data hosts to host HTTPS servers)
+        \item cpp-httplib (for data hosts to host HTTPS servers, for coordinator to communicate with data hosts)
         \item nlohmann/json (for JSON parsing and serialization)
     \end{itemize}
 \end{itemize}
@@ -72,7 +71,6 @@ PaillierSOM is a federated machine-learning system for training self-organizing 
 \section{Brief description of the software product}
 
 \subsection{Reason for the creation of the software product, its basic parts, and solution goals}
-\xxx{one thing to note here would be the relation to remotesom, which ``works and exists'' but it is tragically insecure if the coordinator decides to do anything shady.}
 
 The project is implemented independently of, but is related to RemoteSOM \cite{remotesom}. Specifically, RemoteSOM enables federated batch training of SOMs \cite{kohonen2013essentials}, but assumes the coordinator is a trusted entity and trusts it with plain values of individual model updates sent from the data hosts. This presents a vulnerability that a malicious coordinator can exploit. The goal of PaillierSOM is to replicate RemoteSOM's batch training functionality and add a layer of data security based on Paillier homomorphic encryption.
 
@@ -158,8 +156,6 @@ The second extension removes the assumption that the Paillier keys are correctly
 
 \section{Time-line \& Milestones}
 
-\xxx{Specify the definable implementation phases --- so-called milestones. State the date when the milestone will be reached and the method by which it will be presented to your supervisor, for example, by a presentation, demonstration, commit to a repository, etc. A typical gap between milestones should be approximately one month. Do not forget sufficient reserves. It is not easy to accurately estimate how much time you will need to complete individual parts --- programmers often underestimate time requirements threefold or more!}
-
 \begin{center}
 \begin{tabular}{lll}
 % if you need more space for the milestone description:
@@ -176,6 +172,11 @@ Date & Milestone & Presentation method \\
 \bottomrule
 \end{tabular}
 \end{center}
+
+\section{Completion}
+A federated machine-learning system for training of self-organizing maps has been implemented and demonstrated to the supervisor on 2026-08-24. The system quantizes model updates produced by the data hosts into integers, packs them into fixed-size blocks, encrypts the blocks and then leverages homomorphic properties of the Paillier cryptosystem to aggregate said encrypted updates at the coordinator, without revealing the plain update values. For communication between the coordinator and the data hosts, HTTPS is used. A file containing the final SOM is produced on the coordinator machine upon completion of training. Therefore, the previously outlined milestones have been completed.
+
+The implementation will serve as a base for further extension as part of a Bachelor's thesis analyzing the performance of the methods applied in this federated architecture and addressing further data security implications, such as the possibility of a malicious coordinator cooperating with a data host to decrypt other hosts' encrypted model updates. 
 
 \printbibliography
 
