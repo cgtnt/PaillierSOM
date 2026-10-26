@@ -5,6 +5,11 @@ project(
     LANGUAGES CXX
 )
 
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+#formating
+include(ClangFormat)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -15,6 +20,7 @@ add_subdirectory(libs/io)
 
 add_subdirectory(pailliersom)
 
+# OPTIONS
 option(BUILD_TEST "Build tests" OFF)
 if (BUILD_TEST)
     enable_testing()
@@ -24,28 +30,24 @@ endif()
 
 option(BUILD_DOCS "Builds Doxygen docs" ON)
 if (BUILD_DOCS)
-    find_package(Doxygen COMPONENTS dot)
+    find_package(Doxygen REQUIRED COMPONENTS dot)
 
-    if (DOXYGEN_FOUND)
-        set(DOXYGEN_OUTPUT_DIRECTORY docs)
-        set(DOXYGEN_GENERATE_HTML YES)
-        set(DOXYGEN_GENERATE_LATEX NO)
+    set(DOXYGEN_OUTPUT_DIRECTORY docs)
+    set(DOXYGEN_GENERATE_HTML YES)
+    set(DOXYGEN_GENERATE_LATEX NO)
 
-        set( DOXYGEN_EXTRACT_STATIC YES )
+    set( DOXYGEN_EXTRACT_STATIC YES )
 
-        set(DOXYGEN_HAVE_DOT YES)
-        set( DOXYGEN_CLASS_DIAGRAMS YES )
-        set( DOXYGEN_CLASS_GRAPH YES )
+    set(DOXYGEN_HAVE_DOT YES)
+    set( DOXYGEN_CLASS_DIAGRAMS YES )
+    set( DOXYGEN_CLASS_GRAPH YES )
 
-        set( DOXYGEN_UML_LOOK YES )
+    set( DOXYGEN_UML_LOOK YES )
 
-        doxygen_add_docs(docs 
-            src
-            libs/paillier
-            libs/som
-            libs/io
-        )
-    else()
-        message("Doxygen not found. Documentation has not been generated.")
-    endif()
+    doxygen_add_docs(docs 
+        src
+        libs/paillier
+        libs/som
+        libs/io
+    )
 endif()

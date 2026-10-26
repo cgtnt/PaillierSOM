@@ -1,8 +1,12 @@
 add_executable(pailliersom 
+    src/https_networking.h
+    src/io.h
+
     src/main.cpp
     src/https_networking.cpp
     src/io.cpp
 )
+target_clangformat_setup(pailliersom)
 
 include(FetchContent)
 

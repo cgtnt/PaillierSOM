@@ -1,4 +1,7 @@
 template.tex
+
 .cache
+.idea
+
 build
 aux
