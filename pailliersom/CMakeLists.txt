@@ -49,39 +49,3 @@ target_link_libraries(pailliersom PRIVATE
     OpenSSL::SSL
     OpenSSL::Crypto
 )
-
-
-# TEMP EXECUTABLES -- REMOVE BELOW THIS LINE
-add_executable(client
-    src/temp_client_main.cpp
-    src/https_networking.cpp
-    src/io.cpp
-)
-
-target_compile_definitions(client PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
-target_link_libraries(client PRIVATE 
-    paillier
-    som
-    io
-    nlohmann_json::nlohmann_json
-    httplib::httplib
-    OpenSSL::SSL
-    OpenSSL::Crypto
-)
-
-add_executable(server
-    src/temp_server_main.cpp
-    src/https_networking.cpp
-    src/io.cpp
-)
-
-target_compile_definitions(server PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
-target_link_libraries(server PRIVATE 
-    paillier
-    som
-    io
-    nlohmann_json::nlohmann_json
-    httplib::httplib
-    OpenSSL::SSL
-    OpenSSL::Crypto
-)

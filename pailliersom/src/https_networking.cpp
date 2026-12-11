@@ -1,17 +1,19 @@
 #include "https_networking.h"
 
+#include "logging.h"
+
 // HTTPSDataHostProxy
 //
 HTTPSDataHostGateway::HTTPSDataHostGateway(std::string_view host_port, const TLSIdentityConfig& identity_config, std::string_view server_cert_path)
     : client_(std::string(host_port), std::string(identity_config.certificate_path), std::string(identity_config.key_path))
 {
     if (!client_.is_valid())
-        throw std::runtime_error("HTTPSDataHostProxy HTTPS client is not valid!");
+        throw std::runtime_error("HTTPSDataHostGateway HTTPS client is not valid!");
 
     client_.set_ca_cert_path(std::string(server_cert_path)); // trust the server's self signed cert as a CA cert
     client_.set_keep_alive(true);
     client_.set_logger([](const auto &req, const auto &res) {
-        std::cout << req.method << " " << req.path << " " << res.status << std::endl;
+        logging::debug(std::format("{} {} {}", req.method, req.path, res.status));
     });
 };
 
@@ -205,7 +207,7 @@ HTTPSDataHost::HTTPSDataHost(const MutualTLSConfig& mutual_tls_config, const Pai
         throw std::runtime_error("HTTPSDataHost HTTPS server is not valid!");
 
     server_.set_logger([](const auto &req, const auto &res) {
-        std::cout << req.method << " " << req.path << " " << res.status << std::endl;
+        logging::debug(std::format("{} {} {}", req.method, req.path, res.status));
     });
 
     server_.set_exception_handler([](const auto &req, auto &res, std::exception_ptr ep) {
@@ -218,7 +220,7 @@ HTTPSDataHost::HTTPSDataHost(const MutualTLSConfig& mutual_tls_config, const Pai
         }
         catch (const std::exception &e)
         {
-            std::cout << "Route handler threw exception: '" << e.what() << "'" << std::endl;
+            logging::error(std::format("[CRITICAL] Route handler threw exception: {}", e.what()));
         }
     });
 };
