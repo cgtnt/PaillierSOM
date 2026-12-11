@@ -2,9 +2,12 @@
 #define HTTPS_NETWORKING_H_
 
 #include "configs.h"
+
+#include "io.h"
+
 #include "httplib.h"
-#include "io/io_utils.h"
 #include "nlohmann/json.hpp"
+
 #include "som/coordinator.h"
 #include "som/data_host.h"
 

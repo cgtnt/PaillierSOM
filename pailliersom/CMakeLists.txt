@@ -43,7 +43,6 @@ target_compile_definitions(pailliersom PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(pailliersom PRIVATE 
     paillier
     som
-    io
     nlohmann_json::nlohmann_json
     httplib::httplib
     OpenSSL::SSL

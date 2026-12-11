@@ -16,7 +16,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_subdirectory(libs/paillier)
 add_subdirectory(libs/som)
-add_subdirectory(libs/io)
 
 add_subdirectory(pailliersom)
 
@@ -48,6 +47,5 @@ if (BUILD_DOCS)
         src
         libs/paillier
         libs/som
-        libs/io
     )
 endif()
