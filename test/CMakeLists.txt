@@ -7,10 +7,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
+include(GoogleTest)
 enable_testing()
 
-add_executable(unit_tests 
-    unit_tests.cc
+add_executable(unit_tests
+    unit/packing_policy.cc
+        unit/paillier.cc
+        unit/quantization_policy.cc
 )
 
 target_link_libraries(unit_tests
@@ -18,8 +21,20 @@ target_link_libraries(unit_tests
   GTest::gtest_main
   som
   paillier
-  io
 )
 
-include(GoogleTest)
 gtest_discover_tests(unit_tests)
+
+
+add_executable(integration_tests
+        integration/training_mocked_network.cc
+)
+
+target_link_libraries(integration_tests
+        PRIVATE
+        GTest::gtest_main
+        som
+        paillier
+)
+
+gtest_discover_tests(integration_tests)

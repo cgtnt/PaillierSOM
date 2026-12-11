@@ -2,38 +2,36 @@
 
 #include <cmath>
 
-QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo feature_info, float max_samples, size_t num_hosts)
+QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo feature_info, size_t num_hosts)
 {
-    // TODO: qunatizaiton info impl
-    // (max individual value * num datapoints) / scale + offset should be
-    //         // between 0 and (2^bits_precision - 1) (including both sides)
-
-
+    float offset = -feature_info.min_value;
+    uint64_t quantized_max = (static_cast<uint64_t>(1) << feature_info.bits_precision) - 1;
+    double scale = static_cast<double>(quantized_max) / (feature_info.max_value + offset);
 
     return {
-        .offset = 0,
-        .scale = 0,
+        .offset = offset,
+        .scale = scale,
         .feature_info = feature_info,
-        .num_hosts = num_hosts
+        .num_hosts = num_hosts,
+        .quantized_max = quantized_max
     };
 }
 
 uint64_t AffineQuantizationPolicy::quantize(float value, const QuantizationInfo &quant_info)
 {
-    float scaled = std::round(value / quant_info.scale + quant_info.offset);
-
-    float max_value = static_cast<float>((static_cast<uint64_t>(1) << quant_info.feature_info.bits_precision) - 1);
+    float scaled = std::round(static_cast<float>((value + quant_info.offset) * quant_info.scale));
+    auto max_scaled = static_cast<float>(quant_info.quantized_max);
 
     if (scaled < 0)
         scaled = 0;
 
-    if (scaled > max_value)
-        scaled = max_value;
+    if (scaled > max_scaled)
+        scaled = max_scaled;
 
     return static_cast<uint64_t>(scaled);
 }
 
 float AffineQuantizationPolicy::dequantize(uint64_t value, const QuantizationInfo &quant_info)
 {
-    return quant_info.scale * (static_cast<float>(value) - quant_info.num_hosts * quant_info.offset);
+    return static_cast<float>((static_cast<double>(value) / quant_info.scale) - (quant_info.num_hosts * quant_info.offset));
 }
