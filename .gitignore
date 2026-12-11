@@ -4,4 +4,12 @@ template.tex
 .idea
 
 build
-aux
+
+papers
+*.drawio*
+*.cb
+*.csv
+*.pem
+*.txt
+*.bin
+*.png

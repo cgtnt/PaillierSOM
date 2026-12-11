@@ -1,0 +1,9 @@
+data_path: test/data/rgb_5k_3.bin
+listening_port: 8445
+
+mutual_coordinator_config:
+  identity_config:
+    certificate_path: aux/server-cert.pem
+    key_path: aux/server-key.pem
+
+  peer_certificate_path: aux/client-cert.pem
