@@ -6,7 +6,7 @@ QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(Fea
 {
     float offset = -feature_info.min_value;
     uint64_t quantized_max = (static_cast<uint64_t>(1) << feature_info.bits_precision) - 1;
-    double scale = static_cast<double>(quantized_max) / (feature_info.max_value + offset);
+    double scale = static_cast<double>(quantized_max) / (static_cast<double>(feature_info.max_value) + offset);
 
     return {
         .offset = offset,
@@ -19,7 +19,7 @@ QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(Fea
 
 uint64_t AffineQuantizationPolicy::quantize(float value, const QuantizationInfo &quant_info)
 {
-    float scaled = std::round(static_cast<float>((value + quant_info.offset) * quant_info.scale));
+    auto scaled = static_cast<float>(std::round((static_cast<double>(value) + quant_info.offset) * quant_info.scale));
     auto max_scaled = static_cast<float>(quant_info.quantized_max);
 
     if (scaled < 0)
@@ -33,5 +33,5 @@ uint64_t AffineQuantizationPolicy::quantize(float value, const QuantizationInfo 
 
 float AffineQuantizationPolicy::dequantize(uint64_t value, const QuantizationInfo &quant_info)
 {
-    return static_cast<float>((static_cast<double>(value) / quant_info.scale) - (quant_info.num_hosts * quant_info.offset));
+    return static_cast<float>((static_cast<double>(value) / quant_info.scale) - (static_cast<double>(quant_info.num_hosts) * quant_info.offset));
 }
