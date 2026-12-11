@@ -22,13 +22,13 @@ struct QuantizationInfo
     size_t num_hosts;
 };
 
-class QuantizationInfoCalculator
+struct NumHostsQuantizationInfoPolicy
 {
-    // TODO: implement- quantization info should be calcualte from FeatureInfo,
-    // which is parsed from a config file
+    static QuantizationInfo calculate_quantization_info(FeatureInfo feature_info, float max_samples, size_t num_hosts);
 };
 
-struct AffineQuantizationStrategy
+
+struct AffineQuantizationPolicy
 {
     static uint64_t quantize(float value, const QuantizationInfo &quant_info);
     static float dequantize(uint64_t value, const QuantizationInfo &quant_info);

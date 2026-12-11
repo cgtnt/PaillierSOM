@@ -49,13 +49,13 @@ class PaillierBitUnpacker
     uint64_t unpack_next(size_t num_bits);
 };
 
-struct InOrderUpdatePackingStrategy
+struct InOrderUpdatePackingPolicy
 {
     static size_t calculate_num_blocks(std::span<const QuantizationInfo> feature_quant_infos,
                                        const QuantizationInfo &counts_quant_info, size_t padding_bits,
                                        size_t bits_per_block, size_t num_centroids = 1);
 
-    template <typename QuantizationStrategy>
+    template <typename QuantizationPolicy>
     static void quantize_and_pack(const ModelUpdate &update, std::span<const QuantizationInfo> feature_quant_infos,
                                   const QuantizationInfo &counts_quant_info, size_t padding_bits,
                                   std::span<uint8_t> packed_out)
@@ -74,17 +74,17 @@ struct InOrderUpdatePackingStrategy
             {
                 const QuantizationInfo &feature_quant_info = feature_quant_infos[feature_idx];
 
-                uint64_t quantized_value = QuantizationStrategy::quantize(
+                uint64_t quantized_value = QuantizationPolicy::quantize(
                     update.sums[centroid_idx * vec_dim + feature_idx], feature_quant_info);
                 packer.pack_next(quantized_value, feature_quant_info.feature_info.bits_precision + padding_bits);
             }
 
-            uint64_t quantized_count = QuantizationStrategy::quantize(update.counts[centroid_idx], counts_quant_info);
+            uint64_t quantized_count = QuantizationPolicy::quantize(update.counts[centroid_idx], counts_quant_info);
             packer.pack_next(quantized_count, counts_quant_info.feature_info.bits_precision + padding_bits);
         }
     }
 
-    template <typename QuantizationStrategy>
+    template <typename QuantizationPolicy>
     static void unpack_and_dequantize(std::span<const uint8_t> packed_update,
                                       std::span<const QuantizationInfo> feature_quant_infos,
                                       const QuantizationInfo &counts_quant_info, size_t padding_bits,
@@ -104,13 +104,13 @@ struct InOrderUpdatePackingStrategy
 
                 uint64_t unpacked_value =
                     unpacker.unpack_next(feature_quant_info.feature_info.bits_precision + padding_bits);
-                float dequantized_value = QuantizationStrategy::dequantize(unpacked_value, feature_quant_info);
+                float dequantized_value = QuantizationPolicy::dequantize(unpacked_value, feature_quant_info);
                 update_out.sums[centroid_idx * vec_dim + feature_idx] = dequantized_value;
             }
 
             uint64_t unpacked_count =
                 unpacker.unpack_next(counts_quant_info.feature_info.bits_precision + padding_bits);
-            float dequantized_count = QuantizationStrategy::dequantize(unpacked_count, counts_quant_info);
+            float dequantized_count = QuantizationPolicy::dequantize(unpacked_count, counts_quant_info);
             update_out.counts[centroid_idx] = dequantized_count;
         }
     }

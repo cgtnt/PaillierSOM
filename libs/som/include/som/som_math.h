@@ -79,7 +79,7 @@ struct ModelUpdate
 
 void bounded_random_model_init(std::span<float> model, std::span<FeatureInfo> feature_infos);
 
-class ModelTrainer
+class BatchTrainingPolicy
 {
   public:
     static void update_model(MatrixView<float> model, const ModelUpdate &update);

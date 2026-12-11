@@ -2,7 +2,23 @@
 
 #include <cmath>
 
-uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInfo &quant_info)
+QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo feature_info, float max_samples, size_t num_hosts)
+{
+    // TODO: qunatizaiton info impl
+    // (max individual value * num datapoints) / scale + offset should be
+    //         // between 0 and (2^bits_precision - 1) (including both sides)
+
+
+
+    return {
+        .offset = 0,
+        .scale = 0,
+        .feature_info = feature_info,
+        .num_hosts = num_hosts
+    };
+}
+
+uint64_t AffineQuantizationPolicy::quantize(float value, const QuantizationInfo &quant_info)
 {
     float scaled = std::round(value / quant_info.scale + quant_info.offset);
 
@@ -17,7 +33,7 @@ uint64_t AffineQuantizationStrategy::quantize(float value, const QuantizationInf
     return static_cast<uint64_t>(scaled);
 }
 
-float AffineQuantizationStrategy::dequantize(uint64_t value, const QuantizationInfo &quant_info)
+float AffineQuantizationPolicy::dequantize(uint64_t value, const QuantizationInfo &quant_info)
 {
     return quant_info.scale * (static_cast<float>(value) - quant_info.num_hosts * quant_info.offset);
 }

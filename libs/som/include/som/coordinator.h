@@ -22,7 +22,7 @@ enum class RequestStatus
     FAILED_NOT_RUNNING
 };
 
-class DataHostProxy
+class DataHostGateway
 {
   public:
     virtual RequestStatus initialize_job(size_t x_dim, size_t y_dim, size_t vec_dim, size_t num_aggregations,
@@ -36,7 +36,7 @@ class DataHostProxy
     virtual RequestStatus start_decryption(std::span<const uint8_t> ciphertext) = 0;
     virtual RequestStatus fetch_decrypted(std::span<uint8_t> out) = 0;
 
-    virtual ~DataHostProxy() = default;
+    virtual ~DataHostGateway() = default;
 };
 
 namespace request_util
@@ -49,11 +49,11 @@ RequestStatus retry(
     });
 }; // namespace request_util
 
-template <typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy>
+template <typename UpdatePackingPolicy, typename QuantizationPolicy, typename ModelTrainingPolicy>
 class CoordinatorManager
 {
   private:
-    std::vector<std::unique_ptr<DataHostProxy>> data_hosts_;
+    std::vector<std::unique_ptr<DataHostGateway>> data_hosts_;
     Paillier::HomomorphicEvaluator evaluator_;
 
     RequestStatus poll_all_host_updates(std::vector<bool> &accumulated, EncryptedUpdateAccumulator &accumulator)
@@ -90,14 +90,14 @@ class CoordinatorManager
             std::chrono::milliseconds(POLL_UPDATES_DELAY_MS), POLL_UPDATES_MAX_TRIES);
     }
 
-    RequestStatus poll_host_decryption(DataHostProxy &host, std::span<uint8_t> decrypted_blocks)
+    RequestStatus poll_host_decryption(DataHostGateway &host, std::span<uint8_t> decrypted_blocks)
     {
         return request_util::retry([&]() { return host.fetch_decrypted(decrypted_blocks); },
                                    std::chrono::milliseconds(POLL_DECRYPTION_DELAY_MS), POLL_DECRYPTION_MAX_TRIES);
     }
 
   public:
-    CoordinatorManager(std::vector<std::unique_ptr<DataHostProxy>> &&data_hosts, const Paillier::PublicKey &pub_key)
+    CoordinatorManager(std::vector<std::unique_ptr<DataHostGateway>> &&data_hosts, const Paillier::PublicKey &pub_key)
         : data_hosts_(std::move(data_hosts)), evaluator_(pub_key)
     {
     }
@@ -105,7 +105,7 @@ class CoordinatorManager
     std::vector<float> train(
         size_t x_dim, size_t y_dim, size_t vec_dim, const std::vector<float> &nbhd_radii,
         const std::vector<QuantizationInfo> &feature_quant_infos, const QuantizationInfo &counts_quant_info,
-        std::function<void(std::span<float>, std::span<FeatureInfo>)> model_init_strategy =
+        std::function<void(std::span<float>, std::span<FeatureInfo>)> model_init_Policy =
             [](std::span<float> model, std::span<FeatureInfo> feature_infos) {
                 bounded_random_model_init(model, feature_infos);
             })
@@ -117,11 +117,11 @@ class CoordinatorManager
         size_t num_aggregations = data_hosts_.size();
 
         std::vector<float> model_data(x_dim * y_dim * vec_dim, 0);
-        model_init_strategy(model_data, feature_infos);
+        model_init_Policy(model_data, feature_infos);
         MatrixView<float> model_view(x_dim, y_dim, vec_dim, model_data);
 
         size_t padding_bits = std::ceil(std::log2(num_aggregations));
-        size_t num_blocks = UpdatePackingStrategy::calculate_num_blocks(
+        size_t num_blocks = UpdatePackingPolicy::calculate_num_blocks(
             feature_quant_infos, counts_quant_info, padding_bits, PAILLIER_PACKING_BITS_PER_BLOCK, model_view.size());
 
         std::vector<uint8_t> decrypted_blocks(num_blocks * Paillier::plain_bytes, 0);
@@ -157,11 +157,11 @@ class CoordinatorManager
                                          "done processing"); // FIXME: better message, handling
 
             // unpacking and dequantization
-            UpdatePackingStrategy::template unpack_and_dequantize<QuantizationStrategy>(
+            UpdatePackingPolicy::template unpack_and_dequantize<QuantizationPolicy>(
                 decrypted_blocks, feature_quant_infos, counts_quant_info, padding_bits, update_buffer);
 
             // model update
-            ModelTrainingStrategy::update_model(model_view, update_buffer);
+            ModelTrainingPolicy::update_model(model_view, update_buffer);
 
             accumulator.clear();
         }

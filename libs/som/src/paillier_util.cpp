@@ -39,7 +39,7 @@ void EncryptedUpdateAccumulator::clear()
     std::fill(blocks_initialized_.begin(), blocks_initialized_.end(), false);
 }
 
-size_t InOrderUpdatePackingStrategy::calculate_num_blocks(std::span<const QuantizationInfo> feature_quant_infos,
+size_t InOrderUpdatePackingPolicy::calculate_num_blocks(std::span<const QuantizationInfo> feature_quant_infos,
                                                           const QuantizationInfo &count_quant_info, size_t padding_bits,
                                                           size_t bits_per_block, size_t num_centroids)
 {

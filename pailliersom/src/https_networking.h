@@ -1,6 +1,7 @@
 #ifndef HTTPS_NETWORKING_H_
 #define HTTPS_NETWORKING_H_
 
+#include "configs.h"
 #include "httplib.h"
 #include "io/io_utils.h"
 #include "nlohmann/json.hpp"
@@ -30,7 +31,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(WorkerStatus, {
                                                {WorkerStatus::READY, "ready"},
                                            })
 
-class HTTPSDataHostProxy : public DataHostProxy
+class HTTPSDataHostGateway : public DataHostGateway
 {
   private:
     httplib::Client client_;
@@ -40,8 +41,7 @@ class HTTPSDataHostProxy : public DataHostProxy
                                                         const httplib::Headers &headers);
 
   public:
-    HTTPSDataHostProxy(std::string_view scheme_host_port, std::string_view client_cert_path,
-                       std::string_view client_key_path, std::string_view server_cert_path);
+    HTTPSDataHostGateway(std::string_view scheme_host_port, const TLSIdentityConfig& identity_config, std::string_view server_cert_path);
 
     RequestStatus initialize_job(size_t x_dim, size_t y_dim, size_t vec_dim, size_t num_aggregations,
                                  const std::vector<QuantizationInfo> &feature_quant_infos,
@@ -59,7 +59,7 @@ class HTTPSDataHost
 {
   private:
     using Manager =
-        DataHostManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer, BinFileDatasetProvider>;
+        DataHostManager<InOrderUpdatePackingPolicy, AffineQuantizationPolicy, BatchTrainingPolicy, BinFileDatasetProvider>;
 
     httplib::SSLServer server_;
     Manager manager_;
@@ -73,11 +73,11 @@ class HTTPSDataHost
                             httplib::Response &res);
 
   public:
-    HTTPSDataHost(std::string_view server_cert_path, std::string_view server_key_path,
-                  std::string_view client_cert_path, const Paillier::KeyPair &paillier_keypair,
+    HTTPSDataHost(const MutualTLSConfig& mutual_tls_config, const Paillier::KeyPair &paillier_keypair,
                   std::string_view data_filepath);
 
-    void listen(std::string_view host = DATAHOST_DEFAULT_HOST, int port = DATAHOST_DEFAULT_PORT);
+    void listen(std::string_view host, int port = DATAHOST_DEFAULT_PORT);
+    void listen(int port);
 };
 
 #endif

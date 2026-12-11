@@ -10,17 +10,17 @@
 
 // -- Public API --
 
-template <size_t modulus_bit_length>
-// requires (  ) // make sure modulus_bit_length is power of 2 (or 8)?
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
 class PaillierAPI
 {
   private:
-    using MathCore = detail::PaillierMathCore<modulus_bit_length>;
+    using MathCore = detail::PaillierMathCore<mod_bit_len>;
 
   public:
     PaillierAPI() = delete;
 
-    static constexpr size_t plain_bytes = detail::WordUtils::get_byte_length(modulus_bit_length);
+    static constexpr size_t plain_bytes = detail::WordUtils::get_byte_length(mod_bit_len);
     static constexpr size_t cipher_bytes = 2 * plain_bytes;
 
     // -- Keys --
@@ -95,6 +95,7 @@ class PaillierAPI
 // ======== Definitions =========
 
 template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>) 
 PaillierAPI<mod_bit_len>::MathCore::PublicKeyLimbs PaillierAPI<mod_bit_len>::make_public_key_limbs(const PublicKey &key)
 {
     typename MathCore::PublicKeyLimbs key_limbs{
@@ -108,6 +109,7 @@ PaillierAPI<mod_bit_len>::MathCore::PublicKeyLimbs PaillierAPI<mod_bit_len>::mak
 }
 
 template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>) 
 PaillierAPI<mod_bit_len>::MathCore::PrivateKeyLimbs PaillierAPI<mod_bit_len>::make_private_key_limbs(
     const PrivateKey &key)
 {
@@ -120,18 +122,22 @@ PaillierAPI<mod_bit_len>::MathCore::PrivateKeyLimbs PaillierAPI<mod_bit_len>::ma
 }
 
 template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
 PaillierAPI<mod_bit_len>::Encryptor::Encryptor(const PublicKey &pub_key) : pub_key_(make_public_key_limbs(pub_key)){};
 
 template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
 PaillierAPI<mod_bit_len>::Decryptor::Decryptor(const KeyPair &keypair)
     : key_pair_(make_public_key_limbs(keypair.pub_key), make_private_key_limbs(keypair.priv_key)){};
 
 template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
 PaillierAPI<mod_bit_len>::HomomorphicEvaluator::HomomorphicEvaluator(const PublicKey &pub_key)
     : pub_key_(make_public_key_limbs(pub_key)){};
 
-template <size_t modulus_bit_length>
-PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::generate_keypair()
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+PaillierAPI<mod_bit_len>::KeyPair PaillierAPI<mod_bit_len>::generate_keypair()
 {
     auto key_pair_limbs = MathCore::generate_keypair();
 
@@ -154,8 +160,9 @@ PaillierAPI<modulus_bit_length>::KeyPair PaillierAPI<modulus_bit_length>::genera
     };
 };
 
-template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modulus_bit_length>::Encryptor::encrypt(
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+array_t<uint8_t, PaillierAPI<mod_bit_len>::cipher_bytes> PaillierAPI<mod_bit_len>::Encryptor::encrypt(
     std::span<const uint8_t, plain_bytes> plaintext) const
 {
     auto plaintext_limbs =
@@ -164,8 +171,9 @@ array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<modu
     return detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, cipher_bytes>>(result_limbs);
 };
 
-template <size_t modulus_bit_length>
-sec_array_t<uint8_t, PaillierAPI<modulus_bit_length>::plain_bytes> PaillierAPI<modulus_bit_length>::Decryptor::decrypt(
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+sec_array_t<uint8_t, PaillierAPI<mod_bit_len>::plain_bytes> PaillierAPI<mod_bit_len>::Decryptor::decrypt(
     std::span<const uint8_t, cipher_bytes> ciphertext) const
 {
     auto ciphertext_limbs =
@@ -174,9 +182,10 @@ sec_array_t<uint8_t, PaillierAPI<modulus_bit_length>::plain_bytes> PaillierAPI<m
     return detail::GMPSerializer::ct_limbs_to_bytes<sec_array_t<uint8_t, plain_bytes>>(result_limbs);
 };
 
-template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<
-    modulus_bit_length>::HomomorphicEvaluator::add(std::span<const uint8_t, cipher_bytes> ciphertext1,
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+array_t<uint8_t, PaillierAPI<mod_bit_len>::cipher_bytes> PaillierAPI<
+    mod_bit_len>::HomomorphicEvaluator::add(std::span<const uint8_t, cipher_bytes> ciphertext1,
                                                    std::span<const uint8_t, cipher_bytes> ciphertext2) const
 {
     auto ciphertext1_limbs =
@@ -187,9 +196,10 @@ array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<
     return detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, cipher_bytes>>(result_limbs);
 }
 
-template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<
-    modulus_bit_length>::HomomorphicEvaluator::add_plain(std::span<const uint8_t, cipher_bytes> ciphertext,
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+array_t<uint8_t, PaillierAPI<mod_bit_len>::cipher_bytes> PaillierAPI<
+    mod_bit_len>::HomomorphicEvaluator::add_plain(std::span<const uint8_t, cipher_bytes> ciphertext,
                                                          std::span<const uint8_t, plain_bytes> plaintext) const
 {
     auto ciphertext_limbs =
@@ -200,9 +210,10 @@ array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<
     return detail::GMPSerializer::ct_limbs_to_bytes<array_t<uint8_t, cipher_bytes>>(result_limbs);
 }
 
-template <size_t modulus_bit_length>
-array_t<uint8_t, PaillierAPI<modulus_bit_length>::cipher_bytes> PaillierAPI<
-    modulus_bit_length>::HomomorphicEvaluator::multiply_scalar(std::span<const uint8_t, cipher_bytes> ciphertext,
+template <size_t mod_bit_len>
+requires (is_power_of_two<mod_bit_len>)
+array_t<uint8_t, PaillierAPI<mod_bit_len>::cipher_bytes> PaillierAPI<
+    mod_bit_len>::HomomorphicEvaluator::multiply_scalar(std::span<const uint8_t, cipher_bytes> ciphertext,
                                                                std::span<const uint8_t, plain_bytes> scalar) const
 {
     auto ciphertext_limbs =

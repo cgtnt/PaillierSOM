@@ -59,3 +59,43 @@ void file::store_paillier_priv_key(std::string_view filename, const Paillier::Pr
     json j = key;
     stream << j.dump();
 }
+
+CoordinatorConfig file::load_coordinator_config(std::string_view filename)
+{
+    try
+    {
+        return YAML::LoadFile(std::string(filename)).as<CoordinatorConfig>();
+    }
+    catch (const YAML::Exception& e)
+    {
+        // TODO: better error hnadling -> translate from YAML error
+        throw std::runtime_error(std::string(e.what()));
+    }
+}
+DataHostConfig file::load_data_host_config(std::string_view filename)
+{
+    try
+    {
+        return YAML::LoadFile(std::string(filename)).as<DataHostConfig>();
+    }
+    catch (const YAML::Exception& e)
+    {
+        // TODO: better error hnadling -> translate from YAML error
+        throw std::runtime_error(std::string(e.what()));
+    }
+}
+
+void file::store_model(std::string_view filepath, MatrixView<float> model)
+{
+    auto output = file::open_write(filepath);
+
+    for (size_t x = 0; x < model.get_x_dim(); ++x)
+    {
+        for (size_t y = 0; y < model.get_y_dim(); ++y)
+        {
+            auto vec = model.get_vec(x, y);
+            for (size_t i = 0; i < vec.size(); ++i)
+                output << vec[i] << ((i + 1) % vec.size() == 0 ? "\n" : ",");
+        }
+    }
+}

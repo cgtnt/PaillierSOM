@@ -2,9 +2,8 @@
 
 // HTTPSDataHostProxy
 //
-HTTPSDataHostProxy::HTTPSDataHostProxy(std::string_view host_port, std::string_view client_cert_path,
-                                       std::string_view client_key_path, std::string_view server_cert_path)
-    : client_(std::string(host_port), std::string(client_cert_path), std::string(client_key_path))
+HTTPSDataHostGateway::HTTPSDataHostGateway(std::string_view host_port, const TLSIdentityConfig& identity_config, std::string_view server_cert_path)
+    : client_(std::string(host_port), std::string(identity_config.certificate_path), std::string(identity_config.key_path))
 {
     if (!client_.is_valid())
         throw std::runtime_error("HTTPSDataHostProxy HTTPS client is not valid!");
@@ -16,7 +15,7 @@ HTTPSDataHostProxy::HTTPSDataHostProxy(std::string_view host_port, std::string_v
     });
 };
 
-std::pair<RequestStatus, json> HTTPSDataHostProxy::get_cbor_with_retry(const std::string &route,
+std::pair<RequestStatus, json> HTTPSDataHostGateway::get_cbor_with_retry(const std::string &route,
                                                                        const httplib::Headers &headers)
 {
     json res_json;
@@ -60,7 +59,7 @@ std::pair<RequestStatus, json> HTTPSDataHostProxy::get_cbor_with_retry(const std
     return std::pair<RequestStatus, json>(status, std::move(res_json));
 }
 
-std::pair<RequestStatus, json> HTTPSDataHostProxy::post_cbor_with_retry(const std::string &route,
+std::pair<RequestStatus, json> HTTPSDataHostGateway::post_cbor_with_retry(const std::string &route,
                                                                         std::span<uint8_t> body,
                                                                         const httplib::Headers &headers)
 {
@@ -105,7 +104,7 @@ std::pair<RequestStatus, json> HTTPSDataHostProxy::post_cbor_with_retry(const st
     return std::pair<RequestStatus, json>(status, std::move(res_json));
 }
 
-RequestStatus HTTPSDataHostProxy::initialize_job(size_t x_dim, size_t y_dim, size_t vec_dim, size_t num_aggregations,
+RequestStatus HTTPSDataHostGateway::initialize_job(size_t x_dim, size_t y_dim, size_t vec_dim, size_t num_aggregations,
                                                  const std::vector<QuantizationInfo> &feature_quant_infos,
                                                  const QuantizationInfo &counts_quant_info)
 {
@@ -129,7 +128,7 @@ RequestStatus HTTPSDataHostProxy::initialize_job(size_t x_dim, size_t y_dim, siz
     return status;
 }
 
-RequestStatus HTTPSDataHostProxy::start_epoch(std::span<const float> model, float nbhd_radius)
+RequestStatus HTTPSDataHostGateway::start_epoch(std::span<const float> model, float nbhd_radius)
 {
     json obj;
 
@@ -144,7 +143,7 @@ RequestStatus HTTPSDataHostProxy::start_epoch(std::span<const float> model, floa
     return status;
 }
 
-RequestStatus HTTPSDataHostProxy::fetch_and_accumulate_updates(EncryptedUpdateAccumulator &accumulator,
+RequestStatus HTTPSDataHostGateway::fetch_and_accumulate_updates(EncryptedUpdateAccumulator &accumulator,
                                                                const Paillier::HomomorphicEvaluator &evaluator)
 {
     auto &&[status, res] = get_cbor_with_retry(EPOCH_ROUTE, httplib::Headers{});
@@ -164,7 +163,7 @@ RequestStatus HTTPSDataHostProxy::fetch_and_accumulate_updates(EncryptedUpdateAc
     return RequestStatus::SUCCESS;
 }
 
-RequestStatus HTTPSDataHostProxy::start_decryption(std::span<const uint8_t> ciphertext)
+RequestStatus HTTPSDataHostGateway::start_decryption(std::span<const uint8_t> ciphertext)
 {
     json obj;
 
@@ -178,7 +177,7 @@ RequestStatus HTTPSDataHostProxy::start_decryption(std::span<const uint8_t> ciph
     return status;
 }
 
-RequestStatus HTTPSDataHostProxy::fetch_decrypted(std::span<uint8_t> out)
+RequestStatus HTTPSDataHostGateway::fetch_decrypted(std::span<uint8_t> out)
 {
     auto &&[status, res] = get_cbor_with_retry(DECRYPTION_ROUTE, httplib::Headers{});
 
@@ -194,11 +193,13 @@ RequestStatus HTTPSDataHostProxy::fetch_decrypted(std::span<uint8_t> out)
 // HTTPSDataHost
 //
 
-HTTPSDataHost::HTTPSDataHost(std::string_view server_cert_path, std::string_view server_key_path,
-                             std::string_view client_cert_path, const Paillier::KeyPair &paillier_keypair,
+HTTPSDataHost::HTTPSDataHost(const MutualTLSConfig& mutual_tls_config, const Paillier::KeyPair &paillier_keypair,
                              std::string_view data_filepath)
-    : server_(server_cert_path.data(), server_key_path.data(), client_cert_path.data()), manager_(paillier_keypair),
-      data_filepath_(data_filepath)
+    : server_(mutual_tls_config.identity_config.certificate_path.data(),
+        mutual_tls_config.identity_config.key_path.data(),
+        mutual_tls_config.peer_certificate_path.data()),
+        manager_(paillier_keypair),
+        data_filepath_(data_filepath)
 {
     if (!server_.is_valid())
         throw std::runtime_error("HTTPSDataHost HTTPS server is not valid!");
@@ -322,3 +323,9 @@ void HTTPSDataHost::listen(std::string_view host, int port)
     register_post_routes();
     server_.listen(std::string(host), port);
 }
+
+void HTTPSDataHost::listen(int port)
+{
+    listen(DATAHOST_DEFAULT_HOST, port);
+}
+

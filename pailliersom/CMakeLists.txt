@@ -5,10 +5,21 @@ add_executable(pailliersom
     src/main.cpp
     src/https_networking.cpp
     src/io.cpp
+        src/configs.h
+        src/logging.h
 )
 target_clangformat_setup(pailliersom)
 
 include(FetchContent)
+
+FetchContent_Declare(
+        yaml-cpp
+        GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+        GIT_TAG yaml-cpp-0.9.0
+)
+FetchContent_MakeAvailable(yaml-cpp)
+
+target_link_libraries(pailliersom PRIVATE yaml-cpp::yaml-cpp)
 
 FetchContent_Declare(
     json 

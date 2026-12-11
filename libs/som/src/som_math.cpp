@@ -15,7 +15,7 @@ ModelUpdate::ModelUpdate(size_t num_centroids, size_t vec_dim)
     counts.resize(num_centroids, 0);
 }
 
-void ModelTrainer::update_model(MatrixView<float> model, const ModelUpdate &update)
+void BatchTrainingPolicy::update_model(MatrixView<float> model, const ModelUpdate &update)
 {
     size_t vec_dim = model.get_vec_dim();
     size_t x_dim = model.get_x_dim();

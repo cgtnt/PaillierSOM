@@ -9,17 +9,6 @@
 #include <fstream>
 #include <memory>
 
-void temp_export_csv(const std::string& filepath, MatrixView<float> model) {
-    std::ofstream output(filepath);
-    for (size_t x = 0; x < model.get_x_dim(); ++x) {
-        for (size_t y = 0; y < model.get_y_dim(); ++y) {
-            auto vec = model.get_vec(x, y);
-            for (size_t i = 0; i < vec.size(); ++i)
-                output << vec[i] << ((i + 1) % vec.size() == 0 ? "\n" : ",");
-        }
-    }
-}
-
 int main() {
     auto pub_key = file::load_paillier_pub_key("aux/pub_key.txt");
 
@@ -47,16 +36,19 @@ int main() {
         .num_hosts = num_hosts
     };
 
-    std::vector<std::unique_ptr<DataHostProxy>> data_hosts;
+    std::vector<std::unique_ptr<DataHostGateway>> data_hosts;
+    TLSIdentityConfig identity_config = {
+        "/home/cgtnt/src/cuni/pailliersom/aux/client-cert.pem",
+        "/home/cgtnt/src/cuni/pailliersom/aux/client-key.pem"
+    };
     for (size_t i = 0; i < num_hosts; ++i)
-        data_hosts.push_back(std::make_unique<HTTPSDataHostProxy>(
+        data_hosts.push_back(std::make_unique<HTTPSDataHostGateway>(
             "https://localhost:8443",
-            "/home/cgtnt/src/cuni/pailliersom/aux/client-cert.pem",
-            "/home/cgtnt/src/cuni/pailliersom/aux/client-key.pem",
+            identity_config,
             "/home/cgtnt/src/cuni/pailliersom/aux/server-cert.pem"
         ));
 
-    CoordinatorManager<InOrderUpdatePackingStrategy, AffineQuantizationStrategy, ModelTrainer> coordinator(
+    CoordinatorManager<InOrderUpdatePackingPolicy, AffineQuantizationPolicy, BatchTrainingPolicy> coordinator(
         std::move(data_hosts),
         pub_key
     );
@@ -70,7 +62,7 @@ int main() {
         counts_quant_info
     );
 
-    temp_export_csv(out_path, MatrixView<float>(x_dim, y_dim, vec_dim, model_result));
+    file::store_model(out_path, MatrixView<float>(x_dim, y_dim, vec_dim, model_result));
 
     return 0;
 }

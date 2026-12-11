@@ -21,7 +21,7 @@ enum class WorkerStatus
     DONE
 };
 
-template <typename UpdatePackingStrategy, typename QuantizationStrategy, typename ModelTrainingStrategy,
+template <typename UpdatePackingPolicy, typename QuantizationPolicy, typename ModelTrainingPolicy,
           typename DataProvider>
 class DataHostManager
 {
@@ -100,9 +100,9 @@ class DataHostManager
         MatrixView<const float> model_view(x_dim_, y_dim_, vec_dim_, model_weights_);
         MatrixView<const float> neuron_dists_view(x_dim_ * y_dim_, x_dim_ * y_dim_, 1, neuron_dists_);
 
-        ModelTrainingStrategy::template train_update<DataProvider, DataDistanceMetric>(
+        ModelTrainingPolicy::template train_update<DataProvider, DataDistanceMetric>(
             model_view, neuron_dists_view, *data_provider_, nbhd_radius, local_update_buffer_);
-        UpdatePackingStrategy::template quantize_and_pack<QuantizationStrategy>(
+        UpdatePackingPolicy::template quantize_and_pack<QuantizationPolicy>(
             local_update_buffer_, feature_quant_infos_, counts_quant_info_, padding_bits_, local_plain_buffer_);
 
         for (size_t block_idx = 0; block_idx < num_blocks_; ++block_idx)
@@ -156,7 +156,7 @@ class DataHostManager
 
         size_t total_neurons = x_dim_ * y_dim_;
         size_t total_features = x_dim * y_dim * vec_dim;
-        num_blocks_ = UpdatePackingStrategy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_,
+        num_blocks_ = UpdatePackingPolicy::calculate_num_blocks(feature_quant_infos, counts_quant_info, padding_bits_,
                                                                   PAILLIER_PACKING_BITS_PER_BLOCK, x_dim_ * y_dim_);
 
         model_weights_.resize(total_features, 0);

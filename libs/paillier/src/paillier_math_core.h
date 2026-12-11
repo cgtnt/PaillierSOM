@@ -6,19 +6,23 @@
 #include <cstring>
 #include <span>
 
+#include "paillier/paillier.h"
 #include "utils.h"
+
+template<size_t n_bits>
+concept is_power_of_two = std::has_single_bit(n_bits);
 
 namespace detail
 {
 
-template <size_t modulus_bit_length>
-// requires (  ) // make sure modulus_bit_length is power of 2 (or 8)?
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
 class PaillierMathCore
 {
   public:
     PaillierMathCore() = delete;
 
-    static constexpr size_t plain_limbs = WordUtils::get_word_length<mp_limb_t>(modulus_bit_length);
+    static constexpr size_t plain_limbs = WordUtils::get_word_length<mp_limb_t>(mod_bit_len);
     static constexpr size_t cipher_limbs = 2 * plain_limbs;
 
     struct PublicKeyLimbs
@@ -62,8 +66,9 @@ class PaillierMathCore
 // -- definitions --
 
 // TODO: rewrite using mpn with mpn_sec_* functions?
-template <size_t modulus_bit_length>
-PaillierMathCore<modulus_bit_length>::KeyPairLimbs PaillierMathCore<modulus_bit_length>::generate_keypair()
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+PaillierMathCore<mod_bit_len>::KeyPairLimbs PaillierMathCore<mod_bit_len>::generate_keypair()
 {
     constexpr size_t prime_limb_length = plain_limbs / 2;
 
@@ -96,6 +101,8 @@ PaillierMathCore<modulus_bit_length>::KeyPairLimbs PaillierMathCore<modulus_bit_
     mpz_t generator;
     mpz_init(generator);
     mpz_add_ui(generator, modulo, 1);
+
+    // FIXME: alternatively only compute d from lcm and mulinv instead of storing them separately? see https://eprint.iacr.org/2023/998
 
     // lcm = fi(modulo)
     // then lcm bit length <= modulo bitlength since lcm of two nums is at most p
@@ -133,8 +140,9 @@ PaillierMathCore<modulus_bit_length>::KeyPairLimbs PaillierMathCore<modulus_bit_
     };
 };
 
-template <size_t modulus_bit_length>
-array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::encrypt(
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+array_t<mp_limb_t, PaillierMathCore<mod_bit_len>::cipher_limbs> PaillierMathCore<mod_bit_len>::encrypt(
     std::span<const mp_limb_t, plain_limbs> plaintext, const PublicKeyLimbs &pub_key)
 {
     sec_array_t<mp_limb_t, plain_limbs> r{};
@@ -162,8 +170,9 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
     return result_limbs;
 };
 
-template <size_t modulus_bit_length>
-sec_array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::plain_limbs> PaillierMathCore<modulus_bit_length>::decrypt(
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+sec_array_t<mp_limb_t, PaillierMathCore<mod_bit_len>::plain_limbs> PaillierMathCore<mod_bit_len>::decrypt(
     std::span<const mp_limb_t, cipher_limbs> ciphertext, const KeyPairLimbs &key_pair)
 {
     array_t<mp_limb_t, cipher_limbs> c_to_lambda_mod_n2{};
@@ -188,8 +197,9 @@ sec_array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::plain_limbs> Pailli
     return result_limbs;
 };
 
-template <size_t modulus_bit_length>
-array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::add(
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+array_t<mp_limb_t, PaillierMathCore<mod_bit_len>::cipher_limbs> PaillierMathCore<mod_bit_len>::add(
     std::span<const mp_limb_t, cipher_limbs> ciphertext1, std::span<const mp_limb_t, cipher_limbs> ciphertext2,
     const PublicKeyLimbs &pub_key)
 {
@@ -205,8 +215,9 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
     return result_limbs;
 }
 
-template <size_t modulus_bit_length>
-array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<modulus_bit_length>::add_plain(
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+array_t<mp_limb_t, PaillierMathCore<mod_bit_len>::cipher_limbs> PaillierMathCore<mod_bit_len>::add_plain(
     std::span<const mp_limb_t, cipher_limbs> ciphertext, std::span<const mp_limb_t, plain_limbs> plaintext,
     const PublicKeyLimbs &pub_key)
 {
@@ -219,9 +230,10 @@ array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierM
     return add(ciphertext, g_to_m_mod_n2, pub_key);
 }
 
-template <size_t modulus_bit_length>
-array_t<mp_limb_t, PaillierMathCore<modulus_bit_length>::cipher_limbs> PaillierMathCore<
-    modulus_bit_length>::multiply_scalar(std::span<const mp_limb_t, cipher_limbs> ciphertext,
+template <size_t mod_bit_len>
+requires(is_power_of_two<mod_bit_len>)
+array_t<mp_limb_t, PaillierMathCore<mod_bit_len>::cipher_limbs> PaillierMathCore<
+    mod_bit_len>::multiply_scalar(std::span<const mp_limb_t, cipher_limbs> ciphertext,
                                          std::span<const mp_limb_t, plain_limbs> scalar, const PublicKeyLimbs &pub_key)
 {
     sec_array_t<mp_limb_t, cipher_limbs> cipher_pow_k_mod_n2{};
