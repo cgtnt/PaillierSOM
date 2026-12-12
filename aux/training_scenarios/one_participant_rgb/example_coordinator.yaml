@@ -1,0 +1,26 @@
+identity_config:
+  certificate_path: aux/client-cert.pem
+  key_path: aux/client-key.pem
+
+data_host_gateway_configs:
+  - address: "https://localhost:8443"
+    peer_certificate_path: aux/server-cert.pem
+
+feature_configs:
+  - &sample_feature
+    min_value: 0
+    max_value: 255
+    bits_precision: 40
+  - *sample_feature
+  - *sample_feature
+
+training_config:
+  som_config:
+    x_dim: 10
+    y_dim: 10
+    vec_dim: 3
+
+  nbhd_radii: [5, 4, 3, 2, 1]
+  max_training_samples: 10000
+
+output_path: aux/model_new.csv

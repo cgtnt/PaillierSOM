@@ -10,22 +10,22 @@ TEST(InOrderUpdatePackingStrategyTests, CalculatesNumBlocksCorrectly) {
     std::vector<QuantizationInfo> feature_quant_infos;
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 15}, 5)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 15}, 1, 5)
     );
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 17}, 5)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 17}, 1, 5)
     );
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 22}, 5)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 22}, 1, 5)
     );
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 29}, 5)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 29}, 1, 5)
     );
 
-    QuantizationInfo counts_quant_info = NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 20}, 5);
+    QuantizationInfo counts_quant_info = SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 2, 20}, 1, 5);
 
     size_t padding_bits = 20;
     size_t num_centroids = 25;
@@ -49,18 +49,18 @@ TEST(InOrderUpdatePackingStrategyTests, RoundTrip) {
     std::vector<QuantizationInfo> feature_quant_infos;
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1, 1)
     );
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1, 1)
     );
 
     feature_quant_infos.push_back(
-        NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1)
+        SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 50, 30}, 1, 1)
     );
 
-    QuantizationInfo counts_quant_info = NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 5, 30}, 1);
+    QuantizationInfo counts_quant_info = SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo{1, 5, 30}, 1, 1);
 
     size_t padding_bits = 20;
     size_t num_centroids = update.counts.size();

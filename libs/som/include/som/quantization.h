@@ -23,9 +23,9 @@ struct QuantizationInfo
     uint64_t quantized_max;
 };
 
-struct NumHostsQuantizationInfoPolicy
+struct SampleSumQuantizationInfoPolicy
 {
-    static QuantizationInfo calculate_quantization_info(FeatureInfo feature_info, size_t num_hosts);
+    static QuantizationInfo calculate_quantization_info(FeatureInfo feature_info, size_t num_samples, size_t num_hosts);
 };
 
 

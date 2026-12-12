@@ -2,8 +2,9 @@
 
 #include <cmath>
 
-QuantizationInfo NumHostsQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo feature_info, size_t num_hosts)
+QuantizationInfo SampleSumQuantizationInfoPolicy::calculate_quantization_info(FeatureInfo feature_info, size_t num_samples, size_t num_hosts)
 {
+    //FIXME: should account for NUMBER of samples that are summed up not just min and max feature value
     float offset = -feature_info.min_value;
     uint64_t quantized_max = (static_cast<uint64_t>(1) << feature_info.bits_precision) - 1;
     double scale = static_cast<double>(quantized_max) / (static_cast<double>(feature_info.max_value) + offset);

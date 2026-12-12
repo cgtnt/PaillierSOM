@@ -66,7 +66,7 @@ void run_coordinator_mode(std::span<const std::string> opts)
             .bits_precision = feature_config.bits_precision
         };
 
-        feature_quant_infos.emplace_back(NumHostsQuantizationInfoPolicy::calculate_quantization_info(feature_info, num_hosts));
+        feature_quant_infos.emplace_back(SampleSumQuantizationInfoPolicy::calculate_quantization_info(feature_info, config.training_config.max_training_samples, num_hosts));
     }
 
     logging::debug(std::format("Training with max <{}> samples", config.training_config.max_training_samples));
