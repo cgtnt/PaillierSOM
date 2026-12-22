@@ -23,6 +23,9 @@ constexpr char BINARY_JSON_CONTENT_TYPE[] = "application/cbor";
 constexpr char DATAHOST_DEFAULT_HOST[] = "0.0.0.0";
 constexpr int DATAHOST_DEFAULT_PORT = 8443;
 
+constexpr size_t DATAHOST_KEEP_ALIVE_CONNECTIONS = 5000; // FIXME: requests per connection, check if ok
+constexpr time_t DATAHOST_KEEP_ALIVE_TIMEOUT_S = 60;
+
 using json = nlohmann::json;
 
 // for serialization/deserialization

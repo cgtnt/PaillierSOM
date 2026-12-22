@@ -34,7 +34,7 @@ std::pair<RequestStatus, json> HTTPSDataHostGateway::get_cbor_with_retry(const s
                 {
                     return RequestStatus::SUCCESS;
                 }
-                else if (res->status == 400)
+                else if (res->status == 202)
                 {
                     switch (res_json["worker_status"].get<WorkerStatus>())
                     {
@@ -78,7 +78,7 @@ std::pair<RequestStatus, json> HTTPSDataHostGateway::post_cbor_with_retry(const 
                 {
                     return RequestStatus::SUCCESS;
                 }
-                else if (res->status == 400)
+                else if (res->status == 202)
                 {
                     res_json = json::from_cbor(res->body);
 
@@ -210,6 +210,9 @@ HTTPSDataHost::HTTPSDataHost(const MutualTLSConfig& mutual_tls_config, const Pai
         logging::debug(std::format("{} {} {}", req.method, req.path, res.status));
     });
 
+    server_.set_keep_alive_max_count(DATAHOST_KEEP_ALIVE_CONNECTIONS);
+    server_.set_keep_alive_timeout(DATAHOST_KEEP_ALIVE_TIMEOUT_S);
+
     server_.set_exception_handler([](const auto &req, auto &res, std::exception_ptr ep) {
         res.status = 500;
 
@@ -233,7 +236,7 @@ void HTTPSDataHost::post_routes_respond(WorkerStatus prev_status, httplib::Respo
     }
     else
     {
-        res.status = 400;
+        res.status = 202;
 
         json res_body;
         res_body["worker_status"] = prev_status;
@@ -250,7 +253,7 @@ void HTTPSDataHost::get_routes_respond(std::variant<WorkerStatus, std::vector<ui
 
     if (std::holds_alternative<WorkerStatus>(variant))
     {
-        res.status = 400;
+        res.status = 202;
         res_body["worker_status"] = std::get<WorkerStatus>(variant);
     }
     else
