@@ -5,6 +5,8 @@ template.tex
 
 build
 
+.perf*
+
 papers
 *.drawio*
 *.cb
