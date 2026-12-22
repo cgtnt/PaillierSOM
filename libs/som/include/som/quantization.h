@@ -16,7 +16,7 @@ struct FeatureInfo
 
 struct QuantizationInfo
 {
-    float offset;
+    double offset;
     double scale;
     FeatureInfo feature_info;
     size_t num_hosts;
